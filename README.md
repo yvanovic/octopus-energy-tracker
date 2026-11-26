@@ -32,20 +32,13 @@ Track your spending across different tariff periods and see exactly how much you
    cd octopus-energy-tracker
    ```
 
-2. **Create virtual environment:**
+2. **Install dependencies with [uv](https://docs.astral.sh/uv/getting-started/installation/):**
 
    ```bash
-   python3 -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
+   uv sync
    ```
 
-3. **Install dependencies:**
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Configure credentials:**
+3. **Configure credentials:**
    - Copy `.env.example` to `.env`
    - Edit `.env` and add your Octopus Energy credentials (get these from your [account settings](https://octopus.energy/dashboard/developer/)):
      - `OCTOPUS_API_KEY`: Your API key
@@ -57,11 +50,10 @@ Track your spending across different tariff periods and see exactly how much you
    # Edit .env with your actual credentials
    ```
 
-5. **Run the script:**
+4. **Run the script:**
 
    ```bash
-   export $(cat .env | xargs)
-   python main.py
+   uv run --env-file .env src/main.py
    ```
 
 ### IDE Debugging
@@ -86,7 +78,7 @@ Track your spending across different tariff periods and see exactly how much you
          "name": "Python: Main",
          "type": "python",
          "request": "launch",
-         "program": "${workspaceFolder}/main.py",
+         "program": "${workspaceFolder}/src/main.py",
          "console": "integratedTerminal",
          "env": {
            "OCTOPUS_API_KEY": "your_api_key",
@@ -101,8 +93,7 @@ Track your spending across different tariff periods and see exactly how much you
 
 **Command Line:**
 ```bash
-export $(cat .env | xargs)
-python main.py
+uv run --env-file .env src/main.py
 ```
 
 **Note:** `.env` is in `.gitignore` so your credentials will never be accidentally committed.
@@ -120,10 +111,12 @@ The script displays:
 
 ```
 octopus-energy-tracker/
-├── main.py              # Visualization and reporting
-├── data.py              # API data fetching
-├── consumption.py       # Data processing and tariff calculations
-├── requirements.txt     # Python dependencies
+├── src/
+│   ├── main.py          # Visualization and reporting
+│   ├── data.py          # API data fetching
+│   └── consumption.py   # Data processing and tariff calculations
+├── pyproject.toml       # Project metadata and dependencies
+├── uv.lock              # Locked dependency versions
 ├── .env.example         # Environment variables template
 ├── .gitignore           # Git ignore rules
 └── README.md            # This file
@@ -149,7 +142,7 @@ The script automatically falls back to demo data if the API is unavailable, so y
 | Off-peak (evening) | 19:00 - 22:00 | 28.82p/kWh |
 | Shoulder | 22:00 - 00:00 | 14.13p/kWh |
 
-Update these in `consumption.py` if your tariff changes.
+Update these in `src/consumption.py` if your tariff changes.
 
 ## Troubleshooting
 
@@ -164,7 +157,7 @@ Update these in `consumption.py` if your tariff changes.
 
 **IdealIDE debugging not working**
 - Ensure environment variables are set in your IDE's run configuration
-- Test from command line first: `export $(cat .env | xargs) && python main.py`
+- Test from command line first: `uv run --env-file .env src/main.py`
 
 ## Contributing
 
