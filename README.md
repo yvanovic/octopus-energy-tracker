@@ -21,7 +21,7 @@ Track your spending across different tariff periods and see exactly how much you
 - Weekly consumption summary and daily breakdown
 - Tariff period analysis (see which times cost you most)
 - Savings calculation vs flat-rate comparison
-- Automatic fallback to demo data if API unavailable
+- Explicit demo mode for trying the report without API credentials
 
 ## Quick Start
 
@@ -55,6 +55,8 @@ Track your spending across different tariff periods and see exactly how much you
    ```bash
    uv run --env-file .env src/main.py
    ```
+
+   To use sample readings instead, run `uv run src/main.py --demo`.
 
 ### IDE Debugging
 
@@ -124,11 +126,11 @@ octopus-energy-tracker/
 
 ## How It Works
 
-1. **`data.py`**: Fetches hourly consumption data from Octopus Energy API for the last 7 days
+1. **`data.py`**: Fetches all pages of hourly consumption for the previous seven complete Europe/London days
 2. **`consumption.py`**: Processes the raw data and applies current tariff rates
 3. **`main.py`**: Generates visualizations and calculates savings
 
-The script automatically falls back to demo data if the API is unavailable, so you can always test the visualization.
+The script reports API errors instead of substituting sample readings. Use `--demo` to display clearly labelled sample data.
 
 ## Tariff Rates (Current)
 
@@ -151,8 +153,8 @@ Update these in `src/consumption.py` if your tariff changes.
 - Check that environment variables are correctly set: `echo $OCTOPUS_API_KEY`
 
 **"No consumption data available"**
-- The API might be temporarily unavailable
-- The script will use demo data to show you how the visualizations work
+- Check that your meter has readings for the previous seven complete days
+- Use `uv run src/main.py --demo` to view the report with sample readings
 - Check your API key is valid on [Octopus Dashboard](https://octopus.energy/dashboard/developer/)
 
 **IdealIDE debugging not working**

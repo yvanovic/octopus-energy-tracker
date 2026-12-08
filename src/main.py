@@ -1,10 +1,13 @@
+import argparse
+
 import matplotlib.pyplot as plt
+import requests
 
 from consumption import process_consumption_data
 from data import get_demo_consumption, get_last_week_consumption, load_credentials
 
 
-def render_report(daily_data):
+def render_report(daily_data, demo=False):
     # Aggregate by date
     daily_summary = (
         daily_data.groupby("date")
@@ -27,8 +30,11 @@ def render_report(daily_data):
 
     # Create figure with 3 subplots for weekly data
     fig, axes = plt.subplots(1, 3, figsize=(16, 6))
+    report_title = "Weekly Energy Consumption & Cost Analysis (Last 7 Days)"
+    if demo:
+        report_title += " — DEMO DATA"
     fig.suptitle(
-        "Weekly Energy Consumption & Cost Analysis (Last 7 Days)",
+        report_title,
         fontsize=16,
         fontweight="bold",
     )
@@ -102,7 +108,7 @@ def render_report(daily_data):
 
     # Print summary statistics
     print("\n" + "=" * 60)
-    print("WEEKLY ENERGY SUMMARY (Last 7 Days)")
+    print("WEEKLY ENERGY SUMMARY (Last 7 Days)" + (" — DEMO DATA" if demo else ""))
     print("=" * 60)
     print(f"Total Consumption:     {total_consumption:.2f} kWh")
     print(f"Average Daily:         {total_consumption/len(daily_summary):.2f} kWh")
@@ -145,21 +151,25 @@ def render_report(daily_data):
     plt.show(block=True)
 
 
-def main():
+def main(argv=None):
     """Load credentials, fetch readings, calculate costs, and present the report."""
-    credentials = load_credentials()
-    try:
-        records = get_last_week_consumption(credentials)
-        if not records:
-            print("⚠️  No consumption data available for last week. Using demo data.")
-            records = get_demo_consumption()
-    except Exception as exc:
-        print(f"⚠️  Could not fetch consumption data: {exc}")
-        print("Using demo data for visualization.")
+    parser = argparse.ArgumentParser(description="Show the last seven days of electricity consumption.")
+    parser.add_argument("--demo", action="store_true", help="Use sample readings without API credentials")
+    args = parser.parse_args(argv)
+
+    if args.demo:
         records = get_demo_consumption()
+    else:
+        try:
+            credentials = load_credentials()
+            records = get_last_week_consumption(credentials)
+        except (ValueError, requests.RequestException) as exc:
+            parser.exit(1, f"error: {exc}\n")
+        if not records:
+            parser.exit(1, "error: No consumption data available for the last seven days.\n")
 
     daily_data = process_consumption_data(records)
-    render_report(daily_data)
+    render_report(daily_data, demo=args.demo)
 
 
 if __name__ == "__main__":

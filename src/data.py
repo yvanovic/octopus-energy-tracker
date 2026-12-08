@@ -1,8 +1,21 @@
 """Fetch Octopus Energy consumption data."""
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import requests
+
+LONDON = ZoneInfo("Europe/London")
+
+
+def utc_midnight(local_date):
+    """Return the UTC instant at the start of a London calendar day."""
+    return datetime.combine(local_date, time.min, tzinfo=LONDON).astimezone(timezone.utc)
+
+
+def api_timestamp(instant):
+    return instant.isoformat().replace("+00:00", "Z")
+
 
 def load_credentials() -> tuple[str, str, str]:
     """Read credentials when the application starts, not during import."""
@@ -39,40 +52,47 @@ def fetch_consumption(period_from: str, period_to: str, credentials: tuple[str, 
 
     api_key, mpan, serial_meter = credentials
     url = f"https://api.octopus.energy/v1/electricity-meter-points/{mpan}/meters/{serial_meter}/consumption"
-    response = requests.get(url, params=params, auth=(api_key, ""), timeout=10)
-    # Check for HTTP errors and raise an exception if the request was unsuccessful
-    response.raise_for_status()
-    data = response.json()
-    return data.get("results", [])
+    results = []
+    while url:
+        response = requests.get(url, params=params, auth=(api_key, ""), timeout=10)
+        response.raise_for_status()
+        data = response.json()
+        results.extend(data["results"])
+        url = data.get("next")
+        params = None  # Pagination links already contain the query parameters.
+    return results
 
 
 def get_today_consumption(credentials: tuple[str, str, str]) -> list:
     """Fetch consumption data for today."""
-    today = datetime.now().date()
+    today = datetime.now(LONDON).date()
     tomorrow = today + timedelta(days=1)
 
-    period_from = today.isoformat() + "T00:00:00Z"
-    period_to = tomorrow.isoformat() + "T00:00:00Z"
+    period_from = api_timestamp(utc_midnight(today))
+    period_to = api_timestamp(utc_midnight(tomorrow))
 
     return fetch_consumption(period_from, period_to, credentials)
 
 
-def get_last_week_consumption(credentials: tuple[str, str, str]) -> list:
+def get_last_week_consumption(credentials: tuple[str, str, str], today: date | None = None) -> list:
     """Fetch consumption data for the last 7 days (ending yesterday)."""
-    today = datetime.now().date()
+    today = today or datetime.now(LONDON).date()
     week_ago = today - timedelta(days=7)
 
-    period_from = week_ago.isoformat() + "T00:00:00Z"
-    period_to = today.isoformat() + "T00:00:00Z"
+    period_from = api_timestamp(utc_midnight(week_ago))
+    period_to = api_timestamp(utc_midnight(today))
 
     return fetch_consumption(period_from, period_to, credentials)
 
 
 def get_demo_consumption() -> list:
-    """Return sample consumption data for testing."""
-    today = datetime.now().date()
+    """Return sample readings for the previous seven complete London days."""
+    today = datetime.now(LONDON).date()
     demo_data = []
-    for hour in range(24):
+    start = utc_midnight(today - timedelta(days=7))
+    end = utc_midnight(today)
+    while start < end:
+        hour = start.astimezone(LONDON).hour
         # Simulate varying consumption throughout the day
         if 7 <= hour < 9:
             consumption = 1.2  # Morning peak
@@ -83,14 +103,14 @@ def get_demo_consumption() -> list:
         else:
             consumption = 0.4  # Off-peak
 
-        start = datetime.combine(today, datetime.min.time()).replace(hour=hour)
-        end = start + timedelta(hours=1)
+        interval_end = start + timedelta(hours=1)
 
         demo_data.append(
             {
                 "consumption": consumption,
-                "interval_start": start.isoformat() + "Z",
-                "interval_end": end.isoformat() + "Z",
+                "interval_start": api_timestamp(start),
+                "interval_end": api_timestamp(interval_end),
             }
         )
+        start = interval_end
     return demo_data
