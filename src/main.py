@@ -1,13 +1,25 @@
 import argparse
+import math
 
 import matplotlib.pyplot as plt
 import requests
 
-from consumption import process_consumption_data
+from consumption import FLAT_RATE, process_consumption_data
 from data import get_demo_consumption, get_last_week_consumption, load_credentials
 
 
-def render_report(daily_data, demo=False):
+def positive_flat_rate(value):
+    """Parse a positive comparison rate in pence per kWh."""
+    try:
+        rate = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("flat rate must be a number") from exc
+    if not math.isfinite(rate) or rate <= 0:
+        raise argparse.ArgumentTypeError("flat rate must be greater than zero")
+    return rate
+
+
+def render_report(daily_data, demo=False, flat_rate=FLAT_RATE):
     # Aggregate by date
     daily_summary = (
         daily_data.groupby("date")
@@ -74,7 +86,7 @@ def render_report(daily_data, demo=False):
         [i + width / 2 for i in x],
         daily_summary["cost_flat"],
         width,
-        label="Flat Rate (28.43p)",
+        label=f"Flat Rate ({flat_rate:.2f}p)",
         color="#95a5a6",
         edgecolor="black",
         linewidth=0.5,
@@ -155,6 +167,13 @@ def main(argv=None):
     """Load credentials, fetch readings, calculate costs, and present the report."""
     parser = argparse.ArgumentParser(description="Show the last seven days of electricity consumption.")
     parser.add_argument("--demo", action="store_true", help="Use sample readings without API credentials")
+    parser.add_argument(
+        "--flat-rate-pence",
+        type=positive_flat_rate,
+        default=FLAT_RATE,
+        metavar="PENCE",
+        help=f"Comparison flat rate in pence per kWh (default: {FLAT_RATE:.2f})",
+    )
     args = parser.parse_args(argv)
 
     if args.demo:
@@ -168,8 +187,8 @@ def main(argv=None):
         if not records:
             parser.exit(1, "error: No consumption data available for the last seven days.\n")
 
-    daily_data = process_consumption_data(records)
-    render_report(daily_data, demo=args.demo)
+    daily_data = process_consumption_data(records, flat_rate=args.flat_rate_pence)
+    render_report(daily_data, demo=args.demo, flat_rate=args.flat_rate_pence)
 
 
 if __name__ == "__main__":

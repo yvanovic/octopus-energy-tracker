@@ -57,6 +57,7 @@ Track your spending across different tariff periods and see exactly how much you
    ```
 
    To use sample readings instead, run `uv run src/main.py --demo`.
+   To compare against a different flat rate, add `--flat-rate-pence 30.00` (pence per kWh).
 
 ### IDE Debugging
 
@@ -127,7 +128,7 @@ octopus-energy-tracker/
 ## How It Works
 
 1. **`data.py`**: Fetches all pages of hourly consumption for the previous seven complete Europe/London days
-2. **`consumption.py`**: Processes the raw data and applies current tariff rates
+2. **`consumption.py`**: Converts readings to Europe/London time and applies tariff rates by local hour
 3. **`main.py`**: Generates visualizations and calculates savings
 
 The script reports API errors instead of substituting sample readings. Use `--demo` to display clearly labelled sample data.
@@ -136,15 +137,15 @@ The script reports API errors instead of substituting sample readings. Use `--de
 
 | Period | Time | Rate |
 |--------|------|------|
-| Off-peak (night) | 00:00 - 04:00 | 28.82p/kWh |
-| Shoulder | 04:00 - 07:00 | 14.13p/kWh |
-| Mid-peak | 07:00 - 13:00 | 28.82p/kWh |
-| Shoulder | 13:00 - 16:00 | 14.13p/kWh |
-| Peak (evening) | 16:00 - 19:00 | 43.22p/kWh |
-| Off-peak (evening) | 19:00 - 22:00 | 28.82p/kWh |
-| Shoulder | 22:00 - 00:00 | 14.13p/kWh |
+| Off-peak (night) | 00:00 - 04:00 | 28.80p/kWh |
+| Shoulder | 04:00 - 07:00 | 14.12p/kWh |
+| Mid-peak | 07:00 - 13:00 | 28.80p/kWh |
+| Shoulder | 13:00 - 16:00 | 14.12p/kWh |
+| Peak (evening) | 16:00 - 19:00 | 43.19p/kWh |
+| Off-peak (evening) | 19:00 - 22:00 | 28.80p/kWh |
+| Shoulder | 22:00 - 00:00 | 14.12p/kWh |
 
-Update these in `src/consumption.py` if your tariff changes.
+These are London local times. Update the rates in `src/consumption.py` if your tariff changes. The flat-rate comparison defaults to 28.43p/kWh and can be overridden with `--flat-rate-pence`.
 
 ## Troubleshooting
 
