@@ -20,6 +20,8 @@ def positive_flat_rate(value):
 
 
 def render_report(daily_data, demo=False, flat_rate=FLAT_RATE):
+    if daily_data.empty:
+        raise ValueError("No consumption data available for the report")
     # Aggregate by date
     daily_summary = (
         daily_data.groupby("date")
@@ -34,6 +36,10 @@ def render_report(daily_data, demo=False, flat_rate=FLAT_RATE):
         .reset_index()
     )
 
+    start_date = daily_summary["date"].min()
+    end_date = daily_summary["date"].max()
+    date_range = str(start_date) if start_date == end_date else f"{start_date} to {end_date}"
+
     # Calculate totals
     total_consumption = daily_data["consumption"].sum()
     total_cost_new = daily_data["cost_new"].sum()
@@ -42,7 +48,7 @@ def render_report(daily_data, demo=False, flat_rate=FLAT_RATE):
 
     # Create figure with 3 subplots for weekly data
     fig, axes = plt.subplots(1, 3, figsize=(16, 6))
-    report_title = "Weekly Energy Consumption & Cost Analysis (Last 7 Days)"
+    report_title = f"Energy Consumption & Cost Analysis ({date_range})"
     if demo:
         report_title += " — DEMO DATA"
     fig.suptitle(
@@ -120,15 +126,15 @@ def render_report(daily_data, demo=False, flat_rate=FLAT_RATE):
 
     # Print summary statistics
     print("\n" + "=" * 60)
-    print("WEEKLY ENERGY SUMMARY (Last 7 Days)" + (" — DEMO DATA" if demo else ""))
+    print(f"ENERGY SUMMARY ({date_range})" + (" — DEMO DATA" if demo else ""))
     print("=" * 60)
     print(f"Total Consumption:     {total_consumption:.2f} kWh")
-    print(f"Average Daily:         {total_consumption/len(daily_summary):.2f} kWh")
+    print(f"Days with Readings:    {len(daily_summary)}")
+    print(f"Average per Day:       {total_consumption/len(daily_summary):.2f} kWh")
     print(f"Octopus Total Cost:    £{total_cost_new:.2f}")
     print(f"Flat Rate Total Cost:  £{total_cost_flat:.2f}")
-    print(
-        f"Total Savings:         £{total_savings:.2f} ({(total_savings/total_cost_flat*100):.1f}%)"
-    )
+    savings_percent = f"{total_savings/total_cost_flat*100:.1f}%" if total_cost_flat else "n/a"
+    print(f"Total Savings:         £{total_savings:.2f} ({savings_percent})")
     print("=" * 60)
 
     # Daily breakdown
@@ -145,7 +151,7 @@ def render_report(daily_data, demo=False, flat_rate=FLAT_RATE):
     print("=" * 60 + "\n")
 
     # Breakdown by tariff period
-    print("TARIFF PERIOD BREAKDOWN (Entire Week):")
+    print("TARIFF PERIOD BREAKDOWN (Displayed Dates):")
     print("-" * 60)
     for period in daily_data["period"].unique():
         period_data = daily_data[daily_data["period"] == period]
@@ -187,7 +193,10 @@ def main(argv=None):
         if not records:
             parser.exit(1, "error: No consumption data available for the last seven days.\n")
 
-    daily_data = process_consumption_data(records, flat_rate=args.flat_rate_pence)
+    try:
+        daily_data = process_consumption_data(records, flat_rate=args.flat_rate_pence)
+    except ValueError as exc:
+        parser.exit(1, f"error: {exc}\n")
     render_report(daily_data, demo=args.demo, flat_rate=args.flat_rate_pence)
 
 

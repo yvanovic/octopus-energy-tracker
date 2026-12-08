@@ -1,4 +1,5 @@
 import math
+from datetime import datetime
 
 import pandas as pd
 
@@ -31,23 +32,50 @@ def get_rate_for_hour(hour: int) -> float:
     return get_tariff_for_hour(hour)["rate"]
 
 
+def valid_timestamp(value) -> bool:
+    """Accept ISO timestamps only when they include a UTC offset."""
+    if not isinstance(value, str):
+        return False
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None and parsed.utcoffset() is not None
+
+
 def process_consumption_data(raw_data: list, flat_rate: float = FLAT_RATE) -> pd.DataFrame:
     """
     Process raw consumption data and calculate costs.
 
     Returns a DataFrame with hourly consumption, rates, and costs.
     """
-    if not raw_data:
+    if not isinstance(raw_data, list) or not raw_data:
         raise ValueError("No consumption data available")
     if not math.isfinite(flat_rate) or flat_rate <= 0:
         raise ValueError("Flat rate must be a positive number of pence per kWh")
+    if any(
+        not isinstance(record, dict)
+        or "interval_start" not in record
+        or "consumption" not in record
+        for record in raw_data
+    ):
+        raise ValueError("Consumption records must include interval_start and consumption")
+    if any(not valid_timestamp(record["interval_start"]) for record in raw_data):
+        raise ValueError("Consumption records must have timezone-aware interval_start timestamps")
 
     df = pd.json_normalize(raw_data)
+    df["consumption"] = pd.to_numeric(df["consumption"], errors="coerce")
+    if df["consumption"].isna().any() or not df["consumption"].map(math.isfinite).all():
+        raise ValueError("Consumption must be a finite number of kWh")
+    if (df["consumption"] < 0).any():
+        raise ValueError("Consumption cannot be negative")
 
     # Tariff hours and daily summaries use the London local clock.
-    df["datetime"] = pd.to_datetime(df["interval_start"], utc=True).dt.tz_convert(
+    df["datetime"] = pd.to_datetime(df["interval_start"], utc=True, errors="coerce").dt.tz_convert(
         "Europe/London"
     )
+    if df["datetime"].isna().any():
+        raise ValueError("Consumption records must have valid interval_start timestamps")
     df["date"] = df["datetime"].dt.date
     df["hour"] = df["datetime"].dt.hour
     df["time"] = df["datetime"].dt.strftime("%H:%M")
@@ -65,6 +93,6 @@ def process_consumption_data(raw_data: list, flat_rate: float = FLAT_RATE) -> pd
     df["savings"] = df["cost_flat"] - df["cost_new"]
 
     # Clean up
-    df = df.drop(["interval_end", "interval_start", "datetime"], axis=1)
+    df = df.drop(columns=["interval_end", "interval_start", "datetime"], errors="ignore")
 
     return df

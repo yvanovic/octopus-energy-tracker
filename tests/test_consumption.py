@@ -48,6 +48,27 @@ class TariffCalculationTests(unittest.TestCase):
         self.assertEqual(rows["hour"].tolist(), [0, 2])
         self.assertEqual(rows["date"].tolist(), [date(2026, 3, 29)] * 2)
 
+    def test_rejects_missing_or_invalid_readings(self):
+        invalid_records = [
+            [],
+            [{}],
+            [reading("not-a-date")],
+            [reading("2026-12-01T00:00:00")],
+            [reading(123)],
+            [reading("2026-12-01T00:00:00Z", "not-a-number")],
+            [reading("2026-12-01T00:00:00Z", float("inf"))],
+            [reading("2026-12-01T00:00:00Z", -1)],
+        ]
+        for records in invalid_records:
+            with self.subTest(records=records), self.assertRaises(ValueError):
+                process_consumption_data(records)
+
+    def test_interval_end_is_optional(self):
+        rows = process_consumption_data(
+            [{"interval_start": "2026-12-01T00:00:00Z", "consumption": 1}]
+        )
+        self.assertEqual(rows["consumption"].tolist(), [1])
+
 
 if __name__ == "__main__":
     unittest.main()

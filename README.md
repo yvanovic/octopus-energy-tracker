@@ -1,6 +1,6 @@
 # Octopus Energy Tracker
 
-📊 A Python tool to fetch and visualize your daily energy consumption and costs from **Octopus Energy**, with detailed tariff breakdown and savings analysis.
+📊 A Python tool to fetch and visualize daily electricity consumption and estimated unit costs from **Octopus Energy**, with tariff and savings breakdowns.
 
 Track your spending across different tariff periods and see exactly how much you're saving with dynamic time-of-use pricing.
 
@@ -8,14 +8,12 @@ Track your spending across different tariff periods and see exactly how much you
 
 ✨ **Visualizations:**
 - 3-panel weekly dashboard with daily consumption, cost comparison, and savings
-- Color-coded tariff periods (shoulder, mid-peak, peak)
 - Side-by-side comparison of Octopus vs flat-rate pricing
-- Line graphs showing cumulative costs and trends
+- Color-coded bars for daily savings and additional costs
 
 🔒 **Security:**
 - API credentials stored in environment variables (`.env`)
-- Credentials never committed to repository
-- `.env` automatically excluded via `.gitignore`
+- `.env` excluded via `.gitignore`
 
 📊 **Analytics:**
 - Weekly consumption summary and daily breakdown
@@ -28,7 +26,7 @@ Track your spending across different tariff periods and see exactly how much you
 1. **Clone the repository:**
 
    ```bash
-   git clone https://github.com/YOUR_USERNAME/octopus-energy-tracker.git
+   git clone https://github.com/yvanovic/octopus-energy-tracker.git
    cd octopus-energy-tracker
    ```
 
@@ -99,16 +97,18 @@ Track your spending across different tariff periods and see exactly how much you
 uv run --env-file .env src/main.py
 ```
 
-**Note:** `.env` is in `.gitignore` so your credentials will never be accidentally committed.
+**Note:** `.env` is in `.gitignore`; keep credentials out of other tracked files.
 
 ## Output
 
 The script displays:
 
 - **3-panel weekly visualization** with daily consumption, cost comparison, and savings
-- **Summary statistics**: Total consumption, costs, and savings
+- **Summary statistics**: Actual date span, days with readings, consumption, estimated costs, and savings
 - **Daily breakdown**: Consumption and costs for each day
 - **Period breakdown**: Costs by tariff period across the week
+
+Only unit consumption costs are calculated. Standing charges and other bill items are not included. A day without readings is omitted from the daily breakdown; the average uses days with readings. If the comparison cost is zero, percentage savings display as `n/a`.
 
 ## Project Structure
 
@@ -120,6 +120,7 @@ octopus-energy-tracker/
 │   └── consumption.py   # Data processing and tariff calculations
 ├── pyproject.toml       # Project metadata and dependencies
 ├── uv.lock              # Locked dependency versions
+├── tests/               # Data fetching, pricing, and command-line tests
 ├── .env.example         # Environment variables template
 ├── .gitignore           # Git ignore rules
 └── README.md            # This file
@@ -132,6 +133,9 @@ octopus-energy-tracker/
 3. **`main.py`**: Generates visualizations and calculates savings
 
 The script reports API errors instead of substituting sample readings. Use `--demo` to display clearly labelled sample data.
+Invalid or incomplete readings produce an error instead of a partial cost report.
+
+Run the automated tests with `uv run python -m unittest discover -s tests`.
 
 ## Tariff Rates (Current)
 
@@ -157,6 +161,9 @@ These are London local times. Update the rates in `src/consumption.py` if your t
 - Check that your meter has readings for the previous seven complete days
 - Use `uv run src/main.py --demo` to view the report with sample readings
 - Check your API key is valid on [Octopus Dashboard](https://octopus.energy/dashboard/developer/)
+
+**"Consumption records must include ..." or "Consumption must be ..."**
+- The API returned an incomplete or invalid reading; check the meter data before relying on the report
 
 **IdealIDE debugging not working**
 - Ensure environment variables are set in your IDE's run configuration

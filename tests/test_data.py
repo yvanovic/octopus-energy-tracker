@@ -31,6 +31,13 @@ class ConsumptionFetchingTests(unittest.TestCase):
             data.get_last_week_consumption(("key", "mpan", "serial"), today=date(2026, 4, 1))
         self.assertEqual(fetch.call_args.args[:2], ("2026-03-25T00:00:00Z", "2026-03-31T23:00:00Z"))
 
+    def test_rejects_malformed_api_page(self):
+        response = Mock()
+        response.json.return_value = {"next": None}
+        with patch.object(data.requests, "get", return_value=response):
+            with self.assertRaisesRegex(ValueError, "results must be a list"):
+                data.fetch_consumption("start", "end", ("key", "mpan", "serial"))
+
     def test_last_week_uses_london_midnights_across_autumn_clock_change(self):
         with patch.object(data, "fetch_consumption", return_value=[]) as fetch:
             data.get_last_week_consumption(("key", "mpan", "serial"), today=date(2026, 10, 29))

@@ -57,8 +57,12 @@ def fetch_consumption(period_from: str, period_to: str, credentials: tuple[str, 
         response = requests.get(url, params=params, auth=(api_key, ""), timeout=10)
         response.raise_for_status()
         data = response.json()
+        if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+            raise ValueError("Unexpected consumption API response: results must be a list")
         results.extend(data["results"])
         url = data.get("next")
+        if url is not None and not isinstance(url, str):
+            raise ValueError("Unexpected consumption API response: next must be a URL")
         params = None  # Pagination links already contain the query parameters.
     return results
 

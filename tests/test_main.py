@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pandas as pd
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import main
@@ -50,6 +52,39 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(exit_context.exception.code, 1)
         demo.assert_not_called()
         render.assert_not_called()
+
+    def test_malformed_readings_exit_without_rendering(self):
+        with (
+            patch.object(main, "get_demo_consumption", return_value=[{"bad": "record"}]),
+            patch.object(main, "render_report") as render,
+            contextlib.redirect_stderr(io.StringIO()) as errors,
+            self.assertRaises(SystemExit) as exit_context,
+        ):
+            main.main(["--demo"])
+        self.assertEqual(exit_context.exception.code, 1)
+        self.assertIn("interval_start", errors.getvalue())
+        render.assert_not_called()
+
+    def test_zero_consumption_report_uses_actual_date_span(self):
+        records = [
+            {"interval_start": "2026-12-01T00:00:00Z", "consumption": 0},
+            {"interval_start": "2026-12-03T00:00:00Z", "consumption": 0},
+        ]
+        daily_data = main.process_consumption_data(records)
+        with (
+            patch.object(main.plt, "show"),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            main.render_report(daily_data)
+        title = main.plt.gcf()._suptitle.get_text()
+        main.plt.close("all")
+        self.assertIn("2026-12-01 to 2026-12-03", title)
+        self.assertIn("Days with Readings:    2", output.getvalue())
+        self.assertIn("£0.00 (n/a)", output.getvalue())
+
+    def test_empty_report_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "No consumption data"):
+            main.render_report(pd.DataFrame())
 
 
 if __name__ == "__main__":
