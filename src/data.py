@@ -1,22 +1,24 @@
-"" "Data fetching and processing for Octopus Energy consumption data." ""
+"""Fetch Octopus Energy consumption data."""
 import os
 from datetime import datetime, timedelta
 
 import requests
 
-API_KEY = os.getenv("OCTOPUS_API_KEY")
-MPAN = os.getenv("OCTOPUS_MPAN")
-SERIAL_METER = os.getenv("OCTOPUS_SERIAL_METER")
-
-if not all([API_KEY, MPAN, SERIAL_METER]):
-    raise ValueError(
-        "Missing Octopus credentials. Set OCTOPUS_API_KEY, OCTOPUS_MPAN, and OCTOPUS_SERIAL_METER"
+def load_credentials() -> tuple[str, str, str]:
+    """Read credentials when the application starts, not during import."""
+    credentials = (
+        os.getenv("OCTOPUS_API_KEY"),
+        os.getenv("OCTOPUS_MPAN"),
+        os.getenv("OCTOPUS_SERIAL_METER"),
     )
+    if not all(credentials):
+        raise ValueError(
+            "Missing Octopus credentials. Set OCTOPUS_API_KEY, OCTOPUS_MPAN, and OCTOPUS_SERIAL_METER"
+        )
+    return credentials
 
-BASE_URL = f"https://api.octopus.energy/v1/electricity-meter-points/{MPAN}/meters/{SERIAL_METER}/consumption"
 
-
-def fetch_consumption(period_from: str, period_to: str) -> list:
+def fetch_consumption(period_from: str, period_to: str, credentials: tuple[str, str, str]) -> list:
     """
     Fetch hourly consumption data from Octopus Energy API.
 
@@ -35,14 +37,16 @@ def fetch_consumption(period_from: str, period_to: str) -> list:
         "group_by": "hour",
     }
 
-    response = requests.get(BASE_URL, params=params, auth=(API_KEY, ""), timeout=10)
+    api_key, mpan, serial_meter = credentials
+    url = f"https://api.octopus.energy/v1/electricity-meter-points/{mpan}/meters/{serial_meter}/consumption"
+    response = requests.get(url, params=params, auth=(api_key, ""), timeout=10)
     # Check for HTTP errors and raise an exception if the request was unsuccessful
     response.raise_for_status()
     data = response.json()
     return data.get("results", [])
 
 
-def get_today_consumption() -> list:
+def get_today_consumption(credentials: tuple[str, str, str]) -> list:
     """Fetch consumption data for today."""
     today = datetime.now().date()
     tomorrow = today + timedelta(days=1)
@@ -50,10 +54,10 @@ def get_today_consumption() -> list:
     period_from = today.isoformat() + "T00:00:00Z"
     period_to = tomorrow.isoformat() + "T00:00:00Z"
 
-    return fetch_consumption(period_from, period_to)
+    return fetch_consumption(period_from, period_to, credentials)
 
 
-def get_last_week_consumption() -> list:
+def get_last_week_consumption(credentials: tuple[str, str, str]) -> list:
     """Fetch consumption data for the last 7 days (ending yesterday)."""
     today = datetime.now().date()
     week_ago = today - timedelta(days=7)
@@ -61,7 +65,7 @@ def get_last_week_consumption() -> list:
     period_from = week_ago.isoformat() + "T00:00:00Z"
     period_to = today.isoformat() + "T00:00:00Z"
 
-    return fetch_consumption(period_from, period_to)
+    return fetch_consumption(period_from, period_to, credentials)
 
 
 def get_demo_consumption() -> list:
@@ -90,15 +94,3 @@ def get_demo_consumption() -> list:
             }
         )
     return demo_data
-
-
-# Try to fetch real data, fall back to demo data if unavailable
-try:
-    consumption_data = get_last_week_consumption()
-    if not consumption_data:
-        print("⚠️  No consumption data available for last week. Using demo data.")
-        consumption_data = get_demo_consumption()
-except Exception as e:
-    print(f"⚠️  Could not fetch consumption data: {e}")
-    print("Using demo data for visualization.")
-    consumption_data = get_demo_consumption()

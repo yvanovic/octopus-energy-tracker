@@ -1,17 +1,15 @@
 import pandas as pd
 
-from data import consumption_data
-
 # Octopus Energy tariff rates (pence per kWh) by hour
 TARIFF_RATES = {
     "shoulder": {
         "hours": set(range(4, 7)) | set(range(13, 16)) | set(range(22, 24)),
-        "rate": 14.13,
+        "rate": 14.12,
     },
-    "off_peak_night": {"hours": set(range(0, 4)), "rate": 28.82},
-    "mid_peak": {"hours": set(range(7, 13)), "rate": 28.82},
-    "off_peak_evening": {"hours": set(range(19, 22)), "rate": 28.82},
-    "peak_evening": {"hours": set(range(16, 19)), "rate": 43.22},
+    "off_peak_night": {"hours": set(range(0, 4)), "rate": 28.80},
+    "mid_peak": {"hours": set(range(7, 13)), "rate": 28.80},
+    "off_peak_evening": {"hours": set(range(19, 22)), "rate": 28.80},
+    "peak_evening": {"hours": set(range(16, 19)), "rate": 43.19},
 }
 
 FLAT_RATE = 28.43  # Old flat rate comparison
@@ -53,13 +51,13 @@ def process_consumption_data(raw_data: list) -> pd.DataFrame:
     # Add period labels
     def get_period(hour):
         if 4 <= hour < 7 or 13 <= hour < 16 or 22 <= hour < 24:
-            return "Shoulder (14.13p)"
+            return "Shoulder (14.12p)"
         elif 16 <= hour < 19:
-            return "Peak (43.22p)"
+            return "Peak (43.19p)"
         elif 7 <= hour < 13:
-            return "Mid-peak (28.82p)"
+            return "Mid-peak (28.80p)"
         else:
-            return "Off-peak (28.82p)"
+            return "Off-peak (28.80p)"
 
     df["period"] = df["hour"].apply(get_period)
 
@@ -67,6 +65,3 @@ def process_consumption_data(raw_data: list) -> pd.DataFrame:
     df = df.drop(["interval_end", "interval_start", "datetime"], axis=1)
 
     return df
-
-
-daily_data = process_consumption_data(consumption_data)
