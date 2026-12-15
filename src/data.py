@@ -1,4 +1,5 @@
 """Fetch Octopus Energy consumption data."""
+
 import os
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -10,7 +11,9 @@ LONDON = ZoneInfo("Europe/London")
 
 def utc_midnight(local_date):
     """Return the UTC instant at the start of a London calendar day."""
-    return datetime.combine(local_date, time.min, tzinfo=LONDON).astimezone(timezone.utc)
+    return datetime.combine(local_date, time.min, tzinfo=LONDON).astimezone(
+        timezone.utc
+    )
 
 
 def api_timestamp(instant):
@@ -20,9 +23,9 @@ def api_timestamp(instant):
 def load_credentials() -> tuple[str, str, str]:
     """Read credentials when the application starts, not during import."""
     credentials = (
-        os.getenv("OCTOPUS_API_KEY"),
-        os.getenv("OCTOPUS_MPAN"),
-        os.getenv("OCTOPUS_SERIAL_METER"),
+        os.getenv("OCTOPUS_API_KEY", ""),
+        os.getenv("OCTOPUS_MPAN", ""),
+        os.getenv("OCTOPUS_SERIAL_METER", ""),
     )
     if not all(credentials):
         raise ValueError(
@@ -31,7 +34,9 @@ def load_credentials() -> tuple[str, str, str]:
     return credentials
 
 
-def fetch_consumption(period_from: str, period_to: str, credentials: tuple[str, str, str]) -> list:
+def fetch_consumption(
+    period_from: str, period_to: str, credentials: tuple[str, str, str]
+) -> list:
     """
     Fetch hourly consumption data from Octopus Energy API.
 
@@ -58,7 +63,9 @@ def fetch_consumption(period_from: str, period_to: str, credentials: tuple[str, 
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, dict) or not isinstance(data.get("results"), list):
-            raise ValueError("Unexpected consumption API response: results must be a list")
+            raise ValueError(
+                "Unexpected consumption API response: results must be a list"
+            )
         results.extend(data["results"])
         url = data.get("next")
         if url is not None and not isinstance(url, str):
@@ -78,7 +85,9 @@ def get_today_consumption(credentials: tuple[str, str, str]) -> list:
     return fetch_consumption(period_from, period_to, credentials)
 
 
-def get_last_week_consumption(credentials: tuple[str, str, str], today: date | None = None) -> list:
+def get_last_week_consumption(
+    credentials: tuple[str, str, str], today: date | None = None
+) -> list:
     """Fetch consumption data for the last 7 days (ending yesterday)."""
     today = today or datetime.now(LONDON).date()
     week_ago = today - timedelta(days=7)
