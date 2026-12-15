@@ -135,7 +135,7 @@ octopus-energy-tracker/
 The script reports API errors instead of substituting sample readings. Use `--demo` to display clearly labelled sample data.
 Invalid or incomplete readings produce an error instead of a partial cost report.
 
-Run the automated tests with `uv run python -m unittest discover -s tests`.
+Run the automated tests with `uv run pytest`.
 
 ## Tariff Rates (Current)
 
