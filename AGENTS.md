@@ -19,7 +19,13 @@ Use Python 3.10 or newer, four-space indentation, and standard `snake_case` name
 
 ## Testing Guidelines
 
-Tests use pytest with fixtures and parametrized cases; `unittest.mock` remains available for mocking. Add focused tests for behavior changes, especially API pagination, malformed readings, tariff boundaries, and Europe/London clock changes. Mock API requests and chart display; tests should not require credentials or network access. Shared fixtures in `tests/conftest.py` block real HTTP requests, select the noninteractive Matplotlib backend, and close figures after each test. There is no numeric coverage target, but the full suite should pass before a pull request.
+Tests use pytest functions with plain `assert` statements. Use `pytest.raises` for expected errors, `pytest.approx` with an explicit tolerance for calculated costs, and `@pytest.mark.parametrize` with descriptive case IDs for related inputs. Use `capsys` to check CLI output and `unittest.mock` or `monkeypatch` to replace dependencies.
+
+- Reuse the `reading` fixture for synthetic hourly readings with valid interval boundaries and `api_response` for mocked JSON responses. Construct malformed records directly when testing validation.
+- Shared setup in `tests/conftest.py` selects Matplotlib's noninteractive `Agg` backend. Autouse fixtures close figures after every test and fail on unmocked Requests HTTP calls. Mock API requests and `plt.show`; tests must not depend on credentials, real consumption data, or network access.
+- Test discovery (`tests/`) and the import path (`src/`) are configured in `pyproject.toml`; do not add per-test `sys.path` modifications.
+- Add focused tests for behavior changes, especially API pagination, malformed readings, tariff boundaries, Europe/London clock changes, CLI errors, and offline demo behavior. Use explicit dates to keep time-sensitive tests deterministic.
+- Run `uv run pytest` for the full suite, or `uv run pytest tests/test_data.py` for a focused module. Use `uv run --locked pytest` to validate against the committed lockfile. There is no numeric coverage target, but the full suite should pass before a pull request.
 
 ## Commit & Pull Request Guidelines
 
