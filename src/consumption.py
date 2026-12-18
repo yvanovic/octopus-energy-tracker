@@ -85,8 +85,6 @@ def process_consumption_data(
         ].copy()
     if df.empty:
         raise ValueError("No consumption data available for the selected dates")
-    if df["interval_start"].duplicated().any():
-        raise ValueError("Duplicate consumption intervals")
     if ((df["interval_end"] - df["interval_start"]) != pd.Timedelta(minutes=30)).any():
         raise ValueError("Consumption intervals must be exactly 30 minutes")
     if (df["interval_start"] != df["interval_start"].dt.floor("30min")).any():
@@ -97,6 +95,18 @@ def process_consumption_data(
         raise ValueError("Consumption must be a finite number of kWh")
     if (df["consumption"] < 0).any():
         raise ValueError("Consumption cannot be negative")
+
+    # Repeated API records are safe to collapse only when their normalized
+    # boundaries and consumption agree. Never pick between conflicting values.
+    original_count = len(df)
+    df = df.drop_duplicates(subset=["interval_start", "interval_end", "consumption"])
+    if df["interval_start"].duplicated().any():
+        raise ValueError(
+            "Conflicting consumption readings for the same interval; "
+            "cannot choose a reliable value"
+        )
+    duplicates_removed = original_count - len(df)
+    df = df.reset_index(drop=True)
 
     df["datetime"] = df["interval_start"].dt.tz_convert("Europe/London")
     df["date"] = df["datetime"].dt.date
@@ -114,6 +124,7 @@ def process_consumption_data(
     df["cost_new"] = (df["consumption"] * df["rate_pence_per_kwh"]) / 100
     df["cost_flat"] = (df["consumption"] * flat_rate) / 100
     df["savings"] = df["cost_flat"] - df["cost_new"]
+    df.attrs["duplicates_removed"] = duplicates_removed
 
     return df
 

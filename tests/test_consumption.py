@@ -107,11 +107,29 @@ def test_malformed_interval_is_rejected(reading, end):
         process_consumption_data([record])
 
 
-def test_duplicate_instant_with_different_offsets_is_rejected(reading):
-    with pytest.raises(ValueError, match="Duplicate"):
+def test_conflicting_duplicate_instant_with_different_offsets_is_rejected(reading):
+    with pytest.raises(ValueError, match="Conflicting consumption readings"):
         process_consumption_data([
-            reading("2026-07-01T00:00:00Z"), reading("2026-07-01T01:00:00+01:00")
+            reading("2026-07-01T00:00:00Z", 1), reading("2026-07-01T01:00:00+01:00", 2)
         ])
+
+
+def test_identical_duplicate_offsets_and_numeric_strings_are_counted_once(reading):
+    rows = process_consumption_data([
+        reading("2026-07-01T00:00:00Z", 1),
+        reading("2026-07-01T01:00:00+01:00", "1.000"),
+    ])
+    assert len(rows) == 1
+    assert rows["consumption"].sum() == 1
+    assert rows["cost_flat"].sum() == pytest.approx(0.2843, abs=1e-7)
+    assert rows.attrs["duplicates_removed"] == 1
+
+
+def test_duplicate_with_invalid_end_is_not_silently_dropped(reading):
+    record = reading("2026-12-01T00:00:00Z")
+    invalid = dict(record, interval_end="2026-12-01T01:00:00Z")
+    with pytest.raises(ValueError, match="exactly 30 minutes"):
+        process_consumption_data([record, invalid])
 
 
 def test_misaligned_interval_is_rejected(reading):

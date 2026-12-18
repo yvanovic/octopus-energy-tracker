@@ -170,3 +170,21 @@ def test_current_month_is_labelled_partial(capsys):
         main.main(["--demo", "--month", "2026-12"])
     assert "PARTIAL PERIOD" in capsys.readouterr().out
     assert "2026-12-01 to 2026-12-16" in main.plt.gcf()._suptitle.get_text()
+
+
+def test_duplicate_readings_do_not_inflate_report_totals_or_coverage(capsys):
+    from datetime import date
+    from data import get_demo_consumption
+    from periods import DateRange
+
+    selected = DateRange(date(2026, 12, 1), date(2026, 12, 2))
+    records = get_demo_consumption(selected)
+    expected_total = sum(record["consumption"] for record in records)
+    processed = main.process_consumption_data(records + records[:10], date_range=selected)
+    with patch.object(main.plt, "show"):
+        main.render_report(processed, date_range=selected)
+    output = capsys.readouterr().out
+    assert "48/48 (100.0%)" in output
+    assert "Identical duplicate readings removed: 10" in output
+    assert f"Consumption (observed): {expected_total:.2f} kWh" in output
+    assert "Savings unavailable" not in output

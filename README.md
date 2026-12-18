@@ -167,7 +167,7 @@ octopus-energy-tracker/
 4. **`main.py`**: Prints the breakdown and generates daily or monthly visualizations
 
 The script reports API errors instead of substituting sample readings. Use `--demo` to display clearly labelled sample data.
-Malformed records, duplicate intervals, non-half-hour intervals, and invalid consumption produce an error. Gaps produce an explicitly incomplete report of observed consumption; an entirely empty range produces an error.
+Identical repeated intervals are counted once and the report shows how many repeats were removed. Conflicting readings for the same interval, malformed records, non-half-hour intervals, and invalid consumption produce an error. Gaps produce an explicitly incomplete report of observed consumption; an entirely empty range produces an error.
 
 Run the automated tests with `uv run pytest`.
 

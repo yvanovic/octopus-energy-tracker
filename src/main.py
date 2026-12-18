@@ -79,6 +79,9 @@ def render_report(daily_data, demo=False, flat_rate=FLAT_RATE, date_range=None):
     print(f"Consumption (observed): {total_consumption:.2f} kWh")
     print(f"Days with Readings:    {daily_data['date'].nunique()} / {date_range.days}")
     print(f"Half-hour coverage:    {received}/{expected} ({received/expected:.1%})")
+    duplicates_removed = daily_data.attrs.get("duplicates_removed", 0)
+    if duplicates_removed:
+        print(f"Identical duplicate readings removed: {duplicates_removed}")
     if complete:
         print(f"Average per Day:       {total_consumption/date_range.days:.2f} kWh")
     print(f"Cosy unit cost (observed): £{total_cost_new:.2f}")
