@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-Application code lives in `src/`: `data.py` fetches readings and prices, `tariffs.py` validates agreements and schedules, `consumption.py` validates readings and calculates tariff costs, `periods.py` resolves London calendar ranges, and `main.py` provides the command-line entry point and Matplotlib report. Matching pytest modules live in `tests/` (`test_data.py`, `test_consumption.py`, `test_periods.py`, `test_tariffs.py`, and `test_main.py`). Dependencies are declared in `pyproject.toml` and pinned in `uv.lock`. There is no separate assets directory.
+Application code lives in `src/`: `data.py` fetches readings and prices, `reading_cache.py` stores complete days locally, `tariffs.py` validates agreements and schedules, `consumption.py` validates readings and calculates tariff costs, `periods.py` resolves London calendar ranges, and `main.py` provides the command-line entry point and Matplotlib report. Matching pytest modules live in `tests/` (`test_data.py`, `test_consumption.py`, `test_periods.py`, `test_reading_cache.py`, `test_tariffs.py`, and `test_main.py`). Dependencies are declared in `pyproject.toml` and pinned in `uv.lock`. There is no separate assets directory.
 
 ## Build, Test, and Development Commands
 
@@ -11,7 +11,7 @@ Application code lives in `src/`: `data.py` fetches readings and prices, `tariff
 - `uv run --env-file .env src/main.py` fetches real readings and displays the report.
 - `uv run pytest` runs the full test suite.
 
-This is a script project; it has no separate build step. Use `--flat-rate-pence 30.00` with either run command to change the comparison rate.
+This is a script project; it has no separate build step. Default reports rank fixed offers by cost. Use `--flat-rate-pence 30.00` for a manual energy-only comparison or add `--standing-charge-pence 42` to include both standing charges. Positive savings mean switching costs less.
 
 ## Coding Style & Naming Conventions
 
@@ -33,4 +33,4 @@ Recent commits use short, imperative subjects such as `Apply tariff rates using 
 
 ## Security & Configuration
 
-Copy `.env.example` to `.env` for local credentials. Never commit API keys, MPANs, meter serial numbers, or real consumption data. `.env` is ignored by Git; use `--demo` when reviewing behavior without account access.
+Copy `.env.example` to `.env` for local credentials. Use a temporary cache directory in tests. Never commit `.octopus-cache/`, API keys, MPANs, meter serial numbers, or real consumption data. `.env` is ignored by Git; use `--demo` when reviewing behavior without account access.

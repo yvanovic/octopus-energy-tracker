@@ -1,10 +1,10 @@
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
-from tariffs import Tariff
+from tariffs import Catalogue, Tariff
 from periods import DateRange, utc_midnight
 
 # Octopus Energy tariff rates (pence per kWh) by hour
@@ -48,7 +48,7 @@ def valid_timestamp(value) -> bool:
 
 
 def process_consumption_data(
-    raw_data: list, flat_rate: float = FLAT_RATE, date_range: DateRange | None = None,
+    raw_data: list, flat_rate: float | None = FLAT_RATE, date_range: DateRange | None = None,
     *, cosy: Tariff | None = None,
 ) -> pd.DataFrame:
     """
@@ -58,7 +58,7 @@ def process_consumption_data(
     """
     if not isinstance(raw_data, list) or not raw_data:
         raise ValueError("No consumption data available")
-    if not math.isfinite(flat_rate) or flat_rate <= 0:
+    if flat_rate is not None and (not math.isfinite(flat_rate) or flat_rate <= 0):
         raise ValueError("Flat rate must be a positive number of pence per kWh")
     if any(
         not isinstance(record, dict)
@@ -132,33 +132,76 @@ def process_consumption_data(
 
     # Calculate costs (consumption is in kWh, rates are in pence)
     df["cost_cosy"] = (df["consumption"] * df["rate_pence_per_kwh"]) / 100
-    df["cost_flat"] = (df["consumption"] * flat_rate) / 100
-    df["savings"] = df["cost_flat"] - df["cost_cosy"]
+    if flat_rate is not None:
+        df["cost_flat"] = df["consumption"] * flat_rate / 100
+        df["savings"] = df["cost_cosy"] - df["cost_flat"]
     df.attrs["cosy"] = cosy
     df.attrs["duplicates_removed"] = duplicates_removed
 
     return df
 
 
+def demo_catalogue():
+    now = datetime.now(timezone.utc)
+    schedule = tuple(get_rate_for_hour(slot // 2) for slot in range(48))
+    cosy = Tariff("DEMO-COSY", "Demo Cosy", schedule, 45, None, 0, now)
+    offers = (
+        Tariff("DEMO-12", "Demo Fixed 12M", (27.0,) * 48, 48, 12, 5000, now),
+        Tariff("DEMO-18", "Demo Fixed 18M", (28.5,) * 48, 41, 18, 7500, now),
+    )
+    return Catalogue(cosy, offers, ())
+
+
 @dataclass(frozen=True)
 class ComparisonResult:
-    cosy: Tariff | None
-    flat_rate: float
-    cosy_unit_cost: float
-    flat_unit_cost: float
-    received: int
-    expected: int
+    offer: Tariff
+    energy: float
+    standing: float
+    cosy_total: float
+
+    @property
+    def total(self):
+        return self.energy + self.standing
 
     @property
     def savings(self):
-        return self.flat_unit_cost - self.cosy_unit_cost if self.received == self.expected else None
+        return round(self.cosy_total - self.total, 10)
+
+    @property
+    def percent(self):
+        return 100 * self.savings / self.cosy_total if self.cosy_total else None
 
 
-def compare_unit_costs(summary, cosy, flat_rate):
-    return ComparisonResult(
-        cosy, flat_rate, summary["cost_cosy"].sum(), summary["cost_flat"].sum(),
-        int(summary["received"].sum()), int(summary["expected"].sum()),
-    )
+def compare_offers(summary, catalogue, *, unit_only=False):
+    """Price complete periods. Never select a winner from incomplete coverage."""
+    costs = summary.copy()
+    days = costs["days"] if not unit_only else 0
+    costs["cosy_total"] = costs["cost_cosy"] + days * catalogue.cosy.standing_pence / 100
+    complete = bool(costs["complete"].all())
+    offers = sorted(catalogue.offers, key=lambda offer: offer.code)
+    ranking = []
+    if complete:
+        kwh = costs["consumption"].sum()
+        day_count = 0 if unit_only else costs["days"].sum()
+        for offer in offers:
+            ranking.append(ComparisonResult(
+                offer, kwh * offer.rates[0] / 100,
+                day_count * offer.standing_pence / 100, costs["cosy_total"].sum(),
+            ))
+        ranking.sort(key=lambda result: round(result.total, 10))
+
+    # Incomplete ranges still have useful day/month comparisons for a single
+    # consistent reference offer, chosen by code without using partial costs.
+    reference = ranking[0].offer if ranking else next(iter(offers), None)
+    if reference:
+        costs["fixed_total"] = (
+            costs["consumption"] * reference.rates[0] + days * reference.standing_pence
+        ) / 100
+    else:
+        costs["fixed_total"] = float("nan")
+    costs.loc[~costs["complete"], ["cosy_total", "fixed_total"]] = float("nan")
+    costs["savings"] = (costs["cosy_total"] - costs["fixed_total"]).round(10)
+    return costs, ranking, reference
 
 
 def summarize_consumption(readings, date_range=None):
@@ -175,12 +218,18 @@ def summarize_consumption(readings, date_range=None):
     pattern = "%Y-%m-%d" if date_range.granularity == "daily" else "%Y-%m"
     expected_counts = pd.Series(expected.strftime(pattern)).value_counts().sort_index()
     groups = readings.groupby(readings["datetime"].dt.strftime(pattern))
-    summary = groups[["consumption", "cost_cosy", "cost_flat", "savings"]].sum(min_count=1)
+    columns = ["consumption", "cost_cosy"]
+    if "cost_flat" in readings:
+        columns.extend(["cost_flat", "savings"])
+    summary = groups[columns].sum(min_count=1)
     summary = summary.reindex(expected_counts.index)
+    calendar = pd.date_range(date_range.start, date_range.end, inclusive="left")
+    summary["days"] = pd.Series(calendar.strftime(pattern)).value_counts()
     summary["expected"] = expected_counts
     summary["received"] = groups.size().reindex(summary.index, fill_value=0)
     summary["complete"] = summary["received"] == summary["expected"]
     # Incomplete usage must not be presented as full-period savings.
-    summary.loc[~summary["complete"], "savings"] = float("nan")
+    if "savings" in summary:
+        summary.loc[~summary["complete"], "savings"] = float("nan")
     summary.index.name = "period"
     return summary, date_range

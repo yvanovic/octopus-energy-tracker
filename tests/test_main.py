@@ -1,4 +1,4 @@
-from unittest.mock import ANY, patch
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -17,7 +17,8 @@ def test_demo_does_not_load_credentials_or_call_api():
         main.main(["--demo"])
     credentials.assert_not_called()
     fetch.assert_not_called()
-    render.assert_called_once_with("processed", demo=True, flat_rate=main.FLAT_RATE, date_range=ANY)
+    assert render.call_args.kwargs["demo"]
+    assert len(render.call_args.args[1].offers) == 2
 
 
 def test_custom_flat_rate_reaches_calculation_and_chart():
@@ -27,8 +28,9 @@ def test_custom_flat_rate_reaches_calculation_and_chart():
         patch.object(main, "render_report") as render,
     ):
         main.main(["--demo", "--flat-rate-pence", "30.5"])
-    process.assert_called_once_with([{"consumption": 1}], flat_rate=30.5, date_range=ANY, cosy=None)
-    render.assert_called_once_with("processed", demo=True, flat_rate=30.5, date_range=ANY)
+    assert render.call_args.args[1].offers[0].rates == (30.5,) * 48
+    assert render.call_args.kwargs["unit_only"]
+    assert process.call_args.kwargs["cosy"] == render.call_args.args[1].cosy
 
 
 def test_nonpositive_flat_rate_is_rejected():
@@ -69,7 +71,7 @@ def test_zero_consumption_report_uses_actual_date_span(reading, capsys):
     ]
     daily_data = main.process_consumption_data(records)
     with patch.object(main.plt, "show"):
-        main.render_report(daily_data)
+        main.render_report(daily_data, main.demo_catalogue())
     title = main.plt.gcf()._suptitle.get_text()
     output = capsys.readouterr().out
     assert "2026-12-01 to 2026-12-03" in title
@@ -80,7 +82,7 @@ def test_zero_consumption_report_uses_actual_date_span(reading, capsys):
 
 def test_empty_report_is_rejected():
     with pytest.raises(ValueError, match="No consumption data"):
-        main.render_report(pd.DataFrame())
+        main.render_report(pd.DataFrame(), main.demo_catalogue())
 
 
 @pytest.mark.parametrize("args", [
@@ -110,8 +112,8 @@ def test_selected_month_is_passed_to_live_fetch():
         patch.object(main, "render_report"),
     ):
         discover.return_value.cosy.as_of = date(2026, 1, 5)
-        main.main(["--month", "2024-02"])
-    fetch.assert_called_once_with(DateRange(date(2024, 2, 1), date(2024, 3, 1)), ("key", "mpan", "serial"))
+        main.main(["--month", "2024-02", "--no-cache"])
+    fetch.assert_called_once_with(DateRange(date(2024, 2, 1), date(2024, 3, 1)), ("key", "mpan", "serial"), progress=main.download_progress)
 
 
 @pytest.mark.parametrize("args, count, title", [
@@ -129,9 +131,11 @@ def test_demo_report_chart_matches_printed_totals(args, count, title, capsys):
     assert f"{total:.2f} kWh" in output
     assert "DEMO DATA" in fig._suptitle.get_text()
     assert "100.0%" in output
-    for container, label in zip(fig.axes[1].containers, ("Cosy", "Flat")):
-        cost = sum(bar.get_height() for bar in container)
-        assert f"{label} unit cost (observed): £{cost:.2f}" in output
+    cosy, fixed = [sum(bar.get_height() for bar in bars) for bars in fig.axes[1].containers]
+    assert f"Cosy total: £{cosy:.2f}" in output
+    first_offer = next(line for line in output.splitlines() if line.startswith("DEMO-"))
+    assert f"{fixed:.2f}" in first_offer
+    assert sum(bar.get_height() for bar in fig.axes[2].patches) == pytest.approx(cosy - fixed, abs=1e-7)
 
 
 def test_complete_zero_consumption_has_no_percentage(capsys):
@@ -144,8 +148,10 @@ def test_complete_zero_consumption_has_no_percentage(capsys):
     for record in records:
         record["consumption"] = 0
     with patch.object(main.plt, "show"):
-        main.render_report(main.process_consumption_data(records), date_range=selected)
-    assert "£0.00 (n/a)" in capsys.readouterr().out
+        main.render_report(main.process_consumption_data(records), main.demo_catalogue(), date_range=selected)
+    output = capsys.readouterr().out
+    assert "Cosy total: £0.45" in output
+    assert "£0.04 (8.9%)" in output
 
 
 def test_missing_half_hour_suppresses_savings(capsys):
@@ -156,7 +162,7 @@ def test_missing_half_hour_suppresses_savings(capsys):
     selected = DateRange(date(2024, 2, 1), date(2024, 2, 2))
     records = get_demo_consumption(selected)[1:]
     with patch.object(main.plt, "show"):
-        main.render_report(main.process_consumption_data(records), date_range=selected)
+        main.render_report(main.process_consumption_data(records), main.demo_catalogue(), date_range=selected)
     output = capsys.readouterr().out
     assert "47/48" in output
     assert "Savings unavailable" in output
@@ -184,7 +190,7 @@ def test_duplicate_readings_do_not_inflate_report_totals_or_coverage(capsys):
     expected_total = sum(record["consumption"] for record in records)
     processed = main.process_consumption_data(records + records[:10], date_range=selected)
     with patch.object(main.plt, "show"):
-        main.render_report(processed, date_range=selected)
+        main.render_report(processed, main.demo_catalogue(), date_range=selected)
     output = capsys.readouterr().out
     assert "48/48 (100.0%)" in output
     assert "Identical duplicate readings removed: 10" in output
@@ -200,9 +206,9 @@ def test_complete_day_keeps_savings_when_other_day_is_missing(capsys):
     selected = DateRange(date(2026, 12, 1), date(2026, 12, 3))
     records = get_demo_consumption(DateRange(date(2026, 12, 1), date(2026, 12, 2)))
     rows = main.process_consumption_data(records, date_range=selected)
-    expected_savings = rows['savings'].sum()
+    expected_savings = rows["cost_cosy"].sum() + 0.45 - (rows["consumption"].sum() * 0.27 + 0.48)
     with patch.object(main.plt, 'show'):
-        main.render_report(rows, date_range=selected)
+        main.render_report(rows, main.demo_catalogue(), date_range=selected)
     output = capsys.readouterr().out
     first_day = next(line for line in output.splitlines() if line.startswith('2026-12-01 '))
     missing_day = next(line for line in output.splitlines() if line.startswith('2026-12-02 '))
@@ -213,3 +219,48 @@ def test_complete_day_keeps_savings_when_other_day_is_missing(capsys):
     bars = main.plt.gcf().axes[2].patches
     assert len(bars) == 1
     assert bars[0].get_height() == pytest.approx(expected_savings, abs=1e-7)
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["--standing-charge-pence", "20"], id="no-rate"),
+    pytest.param(["--flat-rate-pence", "25", "--standing-charge-pence", "-1"], id="negative"),
+    pytest.param(["--flat-rate-pence", "25", "--standing-charge-pence", "nan"], id="nan"),
+])
+def test_invalid_standing_charge(args):
+    with pytest.raises(SystemExit) as exc:
+        main.main(["--demo", *args])
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("extra, expected", [
+    pytest.param([], "£0.00 (n/a)", id="units-only"),
+    pytest.param(["--standing-charge-pence", "0"], "£0.45 (100.0%)", id="free-standing"),
+])
+def test_manual_zero_usage_comparison(extra, expected, capsys):
+    from datetime import date
+    from data import get_demo_consumption
+    from periods import DateRange
+
+    readings = get_demo_consumption(DateRange(date(2025, 1, 1), date(2025, 1, 2)))
+    for record in readings:
+        record["consumption"] = 0
+    with patch.object(main, "get_demo_consumption", return_value=readings), patch.object(main.plt, "show"):
+        main.main(["--demo", "--from", "2025-01-01", "--to", "2025-01-01",
+                   "--flat-rate-pence", "30", *extra])
+    output = capsys.readouterr().out
+    assert expected in output
+    assert ("Unit costs only" in output) == (not extra)
+
+
+@pytest.mark.parametrize("count", [0, 1])
+def test_failed_offer_lookups_are_visible_without_fallback(count, capsys):
+    from dataclasses import replace
+
+    catalogue = main.demo_catalogue()
+    partial = replace(catalogue, offers=catalogue.offers[:count], failures=("FAILED",))
+    with patch.object(main, "demo_catalogue", return_value=partial), patch.object(main.plt, "show"):
+        main.main(["--demo", "--month", "2025-07"])
+    output = capsys.readouterr().out
+    assert "Incomplete ranking. Failed lookups: FAILED" in output
+    assert ("No matching fixed offers" in output) == (count == 0)
+    assert len(main.plt.gcf().axes[2].patches) == 31 * count

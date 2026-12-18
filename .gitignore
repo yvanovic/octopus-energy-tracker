@@ -43,3 +43,4 @@ wheels/
 
 # Project-specific
 .vscode/
+.octopus-cache/

@@ -1,14 +1,14 @@
 # Octopus Energy Tracker
 
-📊 A Python tool to fetch and visualize daily electricity consumption and estimated unit costs from **Octopus Energy**, with tariff and savings breakdowns.
+📊 A Python tool to fetch and visualize daily electricity consumption and estimated switching savings from **Octopus Energy**, with tariff and savings breakdowns.
 
-Explore actual consumption over time and compare estimated unit costs using the configured tariff rates.
+Explore actual consumption over time and compare estimated switching savings using the configured tariff rates.
 
 ## Features
 
 ✨ **Visualizations:**
 - 3-panel report with daily or monthly consumption, cost comparison, and savings
-- Side-by-side comparison of Octopus vs flat-rate pricing
+- Side-by-side comparison of Cosy and the cheapest matching fixed offer
 - Color-coded bars for daily savings and additional costs
 
 🔒 **Security:**
@@ -18,7 +18,7 @@ Explore actual consumption over time and compare estimated unit costs using the 
 📊 **Analytics:**
 - Weekly, monthly, yearly, and custom-date reports with consumption coverage
 - Tariff period analysis (see which times cost you most)
-- Savings calculation vs flat-rate comparison
+- Regional fixed offers ranked by total cost
 - Explicit demo mode for trying the report without API credentials
 
 ## Quick Start
@@ -67,11 +67,55 @@ skips consumption downloads. It uses VAT-inclusive monthly Direct Debit prices.
 It excludes export, restricted, prepayment, Zero Bills and time-of-use offers.
 Failed lookups are listed separately. Published prices do not confirm eligibility.
 
-Live consumption reports replay the current Cosy schedule against past readings.
-They still compare unit costs against the default or manually supplied flat rate.
-Standing charges and exit fees are displayed by the listing only. If the active
-Cosy agreement or prices cannot be resolved, live reports stop with an error.
-Use `--demo` for offline data and example rates.
+### Compare switching costs
+
+Run `uv run --env-file .env src/main.py --last-12-months` to compare the
+previous twelve complete calendar months using today's regional prices.
+The same date selectors work with synthetic readings and tariffs in `--demo`.
+
+The report prices each historical half-hour at the current London Cosy rate
+and compares the result with each published single-rate offer. Both sides add
+one standing charge per selected London day, including clock-change days.
+Offers are sorted by total cost, with ties resolved by tariff code. The chart
+uses the cheapest fixed offer over the entire range, even when another offer
+would be cheaper for one month. A failed candidate lookup marks the ranking
+incomplete. If no offers match, the report still shows usage and Cosy costs.
+
+For a manual quote, supply VAT-inclusive prices in pence. For example,
+
+```bash
+uv run src/main.py --demo --flat-rate-pence 29.5 --standing-charge-pence 42
+```
+
+An explicit zero means the quoted tariff has no standing charge. Omit
+`--standing-charge-pence` to exclude standing charges on **both** sides.
+Manual mode skips fixed-offer discovery. Live reports always require an active
+Cosy agreement and its current prices.
+
+### Download progress and local cache
+
+Live reports request up to 1,500 half-hour readings per page and show progress
+on stderr. A typical year needs about 12 consumption pages on the first run.
+The progress count includes any boundary overlaps returned by the API. The final
+coverage count uses validated, unique readings inside the selected dates.
+
+The app saves only complete London days under `.octopus-cache/` in this checkout.
+Each meter gets a separate directory keyed by a hash of its MPAN and serial.
+The files contain private, unencrypted kWh values in half-hour order. Git ignores
+this directory. No API key, account number or tariff price is stored there.
+Keep the directory private and delete it to clear all cached readings.
+
+Overlapping reports download only the missing ranges. Incomplete days are
+retried on the next run. Complete days stay cached until refreshed or deleted.
+Current tariffs are fetched on every live run. Demo mode bypasses the cache.
+
+```bash
+# Re-fetch corrected readings for the selected month and replace its cached days
+uv run --env-file .env src/main.py --month 2026-11 --refresh-cache
+
+# Bypass the cache entirely for this run
+uv run --env-file .env src/main.py --last-12-months --no-cache
+```
 
 ### Select a reporting period
 
@@ -145,19 +189,22 @@ The script displays:
 
 - **3-panel visualization** with daily or monthly consumption, cost comparison, and savings
 - **Summary statistics**: Selected date span, days with readings, half-hour coverage, consumption, estimated costs, and savings
-- **Daily/monthly breakdown**: Observed consumption, unit costs, and interval coverage
+- **Daily/monthly breakdown**: Observed consumption, comparison costs, and interval coverage
 - **Tariff period breakdown**: Observed costs by time-of-use period
 
-Only unit consumption costs are calculated using the selected prices, not the
-prices billed historically. Standing charges and other bill items are excluded.
-Positive savings currently mean **Cosy is cheaper than the flat rate**.
+**Positive savings mean switching costs less.** Savings equal the Cosy cost
+minus the fixed cost. The percentage uses Cosy as the baseline and displays
+`n/a` when that baseline is zero. Exit fees and incentives are excluded.
+The comparison assumes unchanged usage and prices for the selected dates.
+It estimates a switching scenario and cannot reconstruct historical bills or
+predict prices after a fixed term ends.
 
-Missing days/months remain in the breakdown as `missing` and have no chart bar;
-partial buckets contain only observed usage and are marked with `*` in charts.
-Missing readings are never treated as zero. Incomplete coverage suppresses the full-period savings total and daily average.
-Savings remain visible in the table and chart for each complete day/month;
-incomplete buckets show `n/a` and no savings bar. Complete zero-consumption readings are
-valid; when comparison cost is zero, percentage savings display as `n/a`.
+Missing days/months remain visible as `missing`. An asterisk marks incomplete
+periods in charts. The report shows observed kWh but withholds costs and savings
+for incomplete periods, along with the overall ranking, savings and daily average.
+Complete days or months still show comparisons using the first valid offer by
+tariff code as a consistent reference. Zero consumption with full coverage counts
+as a complete period and incurs any applicable standing charge.
 Coverage expects 46 half-hours on the spring clock-change day and 50 in autumn.
 
 ## Project Structure
@@ -202,13 +249,13 @@ Run the automated tests with `uv run pytest`.
 | Off-peak (evening) | 19:00 - 22:00 | 28.80p/kWh |
 | Shoulder | 22:00 - 00:00 | 14.12p/kWh |
 
-These are London local times. Live reports obtain current Cosy prices from Octopus. The flat-rate comparison defaults to 28.43p/kWh and can be overridden with `--flat-rate-pence`.
+These are London local times. Live reports obtain current Cosy prices from Octopus. Demo offers and standing charges are synthetic.
 
 ## Troubleshooting
 
 **"Missing Octopus credentials"**
 - Make sure you've created `.env` file and added all four account settings
-- Check that environment variables are correctly set: `echo $OCTOPUS_API_KEY`
+- Check the variable names against `.env.example` without printing credentials.
 
 **"No consumption data available"**
 - Check that your meter has readings for the selected dates

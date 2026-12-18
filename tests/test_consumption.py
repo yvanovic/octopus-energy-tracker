@@ -34,7 +34,7 @@ def test_summer_readings_use_local_hour_and_date(reading):
     ]
     assert rows.loc[0, "cost_cosy"] == pytest.approx(0.1412, rel=0, abs=1e-7)
     assert rows.loc[0, "cost_flat"] == pytest.approx(0.30, rel=0, abs=1e-7)
-    assert rows.loc[0, "savings"] == pytest.approx(0.1588, rel=0, abs=1e-7)
+    assert rows.loc[0, "savings"] == pytest.approx(-0.1588, rel=0, abs=1e-7)
 
 
 def test_autumn_repeated_hour_keeps_both_readings(reading):
@@ -212,3 +212,60 @@ def test_missing_month_remains_visible():
     assert summary.loc["2026-02", "received"] == 0
     assert summary.loc["2026-02", "expected"] == 28 * 48
     assert summary.loc["2026-02", ["consumption", "cost_cosy", "cost_flat"]].isna().all()
+
+
+@pytest.mark.parametrize("day, slots", [
+    pytest.param(date(2026, 3, 29), 46, id="spring"),
+    pytest.param(date(2026, 10, 25), 50, id="autumn"),
+])
+def test_switching_cost_counts_one_london_day(day, slots):
+    from datetime import timedelta
+    from consumption import compare_offers, demo_catalogue, summarize_consumption
+    from data import get_demo_consumption
+    from periods import DateRange
+
+    selected = DateRange(day, day + timedelta(days=1))
+    catalogue = demo_catalogue()
+    records = get_demo_consumption(selected)
+    for record in records:
+        record["consumption"] = 1
+    rows = process_consumption_data(records, cosy=catalogue.cosy, flat_rate=None)
+    summary, _ = summarize_consumption(rows, selected)
+    costs, ranking, reference = compare_offers(summary, catalogue)
+    assert reference.code == "DEMO-12"
+    assert ranking[0].total == pytest.approx(slots * 0.27 + 0.48, abs=1e-7)
+    assert costs["cosy_total"].sum() == pytest.approx(rows["cost_cosy"].sum() + 0.45, abs=1e-7)
+
+
+def test_ranking_handles_ties_fees_and_both_savings_directions():
+    from dataclasses import replace
+    import pandas as pd
+    from consumption import compare_offers, demo_catalogue
+
+    catalogue = demo_catalogue()
+    offers = tuple(replace(catalogue.offers[0], code=code, rates=(rate,) * 48,
+                           standing_pence=standing, exit_fee_pence=fee)
+                   for code, rate, standing, fee in [
+                       ("C", 28, 100, 0), ("B", 30, 0, 0), ("A", 25, 50, 7500)
+                   ])
+    summary = pd.DataFrame([dict(consumption=10, days=1, cost_cosy=3.05, complete=True)])
+    _, ranking, reference = compare_offers(summary, replace(catalogue, offers=offers))
+    assert [r.offer.code for r in ranking] == ["A", "B", "C"]
+    assert reference.code == "A"
+    assert ranking[0].savings == pytest.approx(0.5, abs=1e-7)
+    assert ranking[0].percent == pytest.approx(100 * 0.5 / 3.5, abs=1e-7)
+    assert ranking[-1].savings == pytest.approx(-0.3, abs=1e-7)
+
+
+def test_monthly_charges_follow_selected_days_across_leap_month():
+    from consumption import compare_offers, demo_catalogue, summarize_consumption
+    from data import get_demo_consumption
+    from periods import DateRange
+
+    selected = DateRange(date(2024, 1, 30), date(2024, 3, 2))
+    rows = process_consumption_data(get_demo_consumption(selected))
+    summary, _ = summarize_consumption(rows, selected)
+    costs, ranking, _ = compare_offers(summary, demo_catalogue())
+    assert costs["days"].tolist() == [2, 29, 1]
+    assert ranking[0].standing == pytest.approx(32 * 0.48, abs=1e-7)
+    assert costs["savings"].sum() == pytest.approx(ranking[0].savings, abs=1e-7)

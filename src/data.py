@@ -32,7 +32,7 @@ def load_credentials() -> tuple[str, str, str]:
 
 
 def fetch_consumption(
-    period_from: str, period_to: str, credentials: tuple[str, str, str]
+    period_from: str, period_to: str, credentials: tuple[str, str, str], *, progress=None
 ) -> list:
     """
     Fetch half-hourly consumption data from Octopus Energy API.
@@ -47,7 +47,7 @@ def fetch_consumption(
     params = {
         "period_from": period_from,
         "period_to": period_to,
-        "page_size": 100,
+        "page_size": 1500,
     }
     # Use the API's default newest-first ordering. Explicit order_by=period
     # can produce unstable pages with repeated and skipped readings. Processing
@@ -55,7 +55,7 @@ def fetch_consumption(
 
     api_key, mpan, serial_meter = credentials
     url = f"https://api.octopus.energy/v1/electricity-meter-points/{mpan}/meters/{serial_meter}/consumption"
-    return _pages(url, params, auth=(api_key, ""))
+    return _pages(url, params, auth=(api_key, ""), progress=progress)
 
 
 API = "https://api.octopus.energy/v1"
@@ -73,7 +73,7 @@ def _json(url, params=None, auth=None):
     return payload
 
 
-def _pages(url, params, auth=None):
+def _pages(url, params, auth=None, progress=None):
     results = []
     seen = set()
     while url:
@@ -89,6 +89,8 @@ def _pages(url, params, auth=None):
         if not isinstance(data.get("results"), list):
             raise ValueError("Unexpected API response: results must be a list")
         results.extend(data["results"])
+        if progress:
+            progress(len(seen), len(results), data.get("count"))
         url = data.get("next")
         params = None
     return results
@@ -154,12 +156,12 @@ def discover_tariffs(credentials, *, include_offers=True, now=None):
     return Catalogue(cosy, tuple(offers), tuple(failures))
 
 
-def get_consumption(date_range: DateRange, credentials: tuple[str, str, str]) -> list:
+def get_consumption(date_range: DateRange, credentials: tuple[str, str, str], *, progress=None) -> list:
     """Fetch a London date range; validation trims API boundary overlap later."""
     return fetch_consumption(
         api_timestamp(utc_midnight(date_range.start)),
         api_timestamp(utc_midnight(date_range.end)),
-        credentials,
+        credentials, progress=progress,
     )
 
 
