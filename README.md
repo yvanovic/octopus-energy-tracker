@@ -137,8 +137,9 @@ Positive savings currently mean **Cosy is cheaper than the flat rate**.
 
 Missing days/months remain in the breakdown as `missing` and have no chart bar;
 partial buckets contain only observed usage and are marked with `*` in charts.
-Missing readings are never treated as zero. Incomplete coverage suppresses the
-savings summary/chart and daily average. Complete zero-consumption readings are
+Missing readings are never treated as zero. Incomplete coverage suppresses the full-period savings total and daily average.
+Savings remain visible in the table and chart for each complete day/month;
+incomplete buckets show `n/a` and no savings bar. Complete zero-consumption readings are
 valid; when comparison cost is zero, percentage savings display as `n/a`.
 Coverage expects 46 half-hours on the spring clock-change day and 50 in autumn.
 
@@ -162,7 +163,7 @@ octopus-energy-tracker/
 ## How It Works
 
 1. **`periods.py`**: Resolves date selectors into complete London days and UTC boundaries
-2. **`data.py`**: Fetches all pages of half-hourly consumption for those dates
+2. **`data.py`**: Fetches all pages of half-hourly consumption using the API's default newest-first order; processing sorts readings chronologically
 3. **`consumption.py`**: Validates intervals, trims API boundary overlap, applies configured local-hour prices, and aggregates with coverage counts
 4. **`main.py`**: Prints the breakdown and generates daily or monthly visualizations
 

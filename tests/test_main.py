@@ -188,3 +188,26 @@ def test_duplicate_readings_do_not_inflate_report_totals_or_coverage(capsys):
     assert "Identical duplicate readings removed: 10" in output
     assert f"Consumption (observed): {expected_total:.2f} kWh" in output
     assert "Savings unavailable" not in output
+
+
+def test_complete_day_keeps_savings_when_other_day_is_missing(capsys):
+    from datetime import date
+    from data import get_demo_consumption
+    from periods import DateRange
+
+    selected = DateRange(date(2026, 12, 1), date(2026, 12, 3))
+    records = get_demo_consumption(DateRange(date(2026, 12, 1), date(2026, 12, 2)))
+    rows = main.process_consumption_data(records, date_range=selected)
+    expected_savings = rows['savings'].sum()
+    with patch.object(main.plt, 'show'):
+        main.render_report(rows, date_range=selected)
+    output = capsys.readouterr().out
+    first_day = next(line for line in output.splitlines() if line.startswith('2026-12-01 '))
+    missing_day = next(line for line in output.splitlines() if line.startswith('2026-12-02 '))
+    assert f'{expected_savings:.2f}' in first_day
+    assert 'n/a' not in first_day
+    assert 'n/a' in missing_day
+    assert 'Savings unavailable for the full period' in output
+    bars = main.plt.gcf().axes[2].patches
+    assert len(bars) == 1
+    assert bars[0].get_height() == pytest.approx(expected_savings, abs=1e-7)

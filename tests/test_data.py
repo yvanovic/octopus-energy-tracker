@@ -20,6 +20,7 @@ def test_fetch_consumption_follows_all_pages(api_response):
     assert records == [{"consumption": 1}, {"consumption": 2}]
     assert get.call_count == 2
     assert get.call_args_list[0].kwargs["params"]["period_from"] == "start"
+    assert "order_by" not in get.call_args_list[0].kwargs["params"]
     assert get.call_args_list[1].kwargs["params"] is None
     assert get.call_args_list[1].kwargs["auth"] == ("key", "")
 
@@ -118,3 +119,25 @@ def test_demo_readings_are_repeatable_across_overlapping_ranges():
     assert [row for row in records if start <= row["interval_start"] < end] == (
         data.get_demo_consumption(week)
     )
+
+
+def test_newest_first_pages_produce_complete_chronological_report(api_response):
+    from consumption import process_consumption_data, summarize_consumption
+    from periods import DateRange
+
+    selected = DateRange(date(2026, 11, 1), date(2026, 11, 2))
+    expected = data.get_demo_consumption(selected)
+    newest_first = list(reversed(expected))
+    pages = [
+        api_response({'results': newest_first[:24], 'next': 'https://api.octopus.energy/page=2'}),
+        api_response({'results': newest_first[24:], 'next': None}),
+    ]
+    with patch.object(data.requests, 'get', side_effect=pages):
+        records = data.get_consumption(selected, ('key', 'mpan', 'serial'))
+    rows = process_consumption_data(records, date_range=selected)
+    summary, _ = summarize_consumption(rows, selected)
+    assert rows['interval_start'].is_monotonic_increasing
+    assert rows['consumption'].tolist() == [row['consumption'] for row in expected]
+    assert summary['complete'].all()
+    assert summary['received'].sum() == 48
+    assert rows.attrs['duplicates_removed'] == 0

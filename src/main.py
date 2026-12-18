@@ -48,9 +48,11 @@ def render_report(daily_data, demo=False, flat_rate=FLAT_RATE, date_range=None):
     axes[1].legend()
     axes[2].set_title(f"{frequency} Cosy Savings vs Flat Rate")
     axes[2].set_ylabel("Savings (£)")
-    if complete:
-        axes[2].bar(x, summary["savings"], color=[
-            "#2ecc71" if value > 0 else "#e74c3c" for value in summary["savings"]
+    complete_periods = summary.loc[summary["complete"]]
+    if not complete_periods.empty:
+        savings_x = [i for i, full in enumerate(summary["complete"]) if full]
+        axes[2].bar(savings_x, complete_periods["savings"], color=[
+            "#2ecc71" if value > 0 else "#e74c3c" for value in complete_periods["savings"]
         ])
         axes[2].axhline(0, color="black", linewidth=0.8)
     else:
@@ -90,7 +92,7 @@ def render_report(daily_data, demo=False, flat_rate=FLAT_RATE, date_range=None):
         percent = f"{total_savings/total_cost_flat*100:.1f}%" if total_cost_flat else "n/a"
         print(f"Cosy Savings vs Flat:  £{total_savings:.2f} ({percent})")
     else:
-        print("Savings unavailable: incomplete consumption coverage; missing usage is not zero.")
+        print("Savings unavailable for the full period: incomplete consumption coverage; missing usage is not zero.")
     print("Configured prices, not historical billed costs. Standing charges are excluded.")
     print(f"\n{frequency.upper()} BREAKDOWN (observed usage and unit costs):")
     print(f"{'Period':<12} {'kWh':>10} {'Cosy (£)':>12} {'Flat (£)':>12} {'Savings (£)':>12} {'Coverage':>14}")
@@ -99,7 +101,7 @@ def render_report(daily_data, demo=False, flat_rate=FLAT_RATE, date_range=None):
             values = ["missing"] * 3
         else:
             values = [f"{row[key]:.2f}" for key in ("consumption", "cost_new", "cost_flat")]
-        saving = f"{row['savings']:.2f}" if complete else "n/a"
+        saving = f"{row['savings']:.2f}" if row["complete"] else "n/a"
         coverage = f"{int(row['received'])}/{int(row['expected'])}"
         print(f"{label:<12} {values[0]:>10} {values[1]:>12} {values[2]:>12} {saving:>12} {coverage:>14}")
     print("\nTARIFF PERIOD BREAKDOWN (observed readings):")

@@ -45,8 +45,10 @@ def fetch_consumption(
         "period_from": period_from,
         "period_to": period_to,
         "page_size": 100,
-        "order_by": "period",
     }
+    # Use the API's default newest-first ordering. Explicit order_by=period
+    # can produce unstable pages with repeated and skipped readings. Processing
+    # sorts the complete response chronologically after validation.
 
     api_key, mpan, serial_meter = credentials
     url = f"https://api.octopus.energy/v1/electricity-meter-points/{mpan}/meters/{serial_meter}/consumption"
