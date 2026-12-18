@@ -81,12 +81,116 @@ def test_spring_skips_nonexistent_local_hour(reading):
     ],
 )
 def test_rejects_missing_or_invalid_readings(records):
+    records = [dict(record, interval_end="2026-12-01T00:30:00Z") for record in records]
     with pytest.raises(ValueError):
         process_consumption_data(records)
 
 
-def test_interval_end_is_optional():
-    rows = process_consumption_data(
-        [{"interval_start": "2026-12-01T00:00:00Z", "consumption": 1}]
-    )
-    assert rows["consumption"].tolist() == [1]
+def test_interval_end_is_required():
+    with pytest.raises(ValueError, match="interval_end"):
+        process_consumption_data(
+            [{"interval_start": "2026-12-01T00:00:00Z", "consumption": 1}]
+        )
+
+
+@pytest.mark.parametrize("end", [
+    pytest.param("2026-12-01T00:00:00Z", id="zero-duration"),
+    pytest.param("2026-11-30T23:30:00Z", id="backwards"),
+    pytest.param("2026-12-01T01:00:00Z", id="hourly"),
+    pytest.param("2026-12-01T00:30:00", id="naive-end"),
+    pytest.param("bad", id="invalid-end"),
+])
+def test_malformed_interval_is_rejected(reading, end):
+    record = reading("2026-12-01T00:00:00Z")
+    record["interval_end"] = end
+    with pytest.raises(ValueError, match="interval"):
+        process_consumption_data([record])
+
+
+def test_duplicate_instant_with_different_offsets_is_rejected(reading):
+    with pytest.raises(ValueError, match="Duplicate"):
+        process_consumption_data([
+            reading("2026-07-01T00:00:00Z"), reading("2026-07-01T01:00:00+01:00")
+        ])
+
+
+def test_misaligned_interval_is_rejected(reading):
+    with pytest.raises(ValueError, match="half-hour boundary"):
+        process_consumption_data([reading("2026-12-01T00:15:00Z")])
+
+
+def test_api_overlap_is_trimmed_and_readings_sorted(reading):
+    from periods import DateRange
+
+    selected = DateRange(date(2026, 7, 1), date(2026, 7, 2))
+    rows = process_consumption_data([
+        reading("2026-07-01T23:00:00Z", 100),
+        reading("2026-07-01T00:00:00Z", 2),
+        reading("2026-06-30T23:00:00Z", 1),
+        reading("2026-06-30T22:30:00Z", 100),
+    ], date_range=selected)
+    assert rows["consumption"].tolist() == [1, 2]
+    assert rows["interval_start"].dt.tz is not None
+    assert rows["interval_end"].dt.tz is not None
+
+
+@pytest.mark.parametrize("day, expected", [
+    pytest.param(date(2026, 3, 29), 46, id="spring"),
+    pytest.param(date(2026, 10, 25), 50, id="autumn"),
+])
+def test_clock_change_coverage_is_complete(day, expected):
+    from datetime import timedelta
+    from consumption import summarize_consumption
+    from data import get_demo_consumption
+    from periods import DateRange
+
+    selected = DateRange(day, day + timedelta(days=1))
+    rows = process_consumption_data(get_demo_consumption(selected), date_range=selected)
+    summary, _ = summarize_consumption(rows, selected)
+    assert summary["complete"].all()
+    assert summary["expected"].sum() == expected
+
+
+def test_missing_days_are_not_zero(reading):
+    from consumption import summarize_consumption
+    from periods import DateRange
+
+    selected = DateRange(date(2026, 12, 1), date(2026, 12, 4))
+    rows = process_consumption_data([reading("2026-12-02T00:00:00Z", 0)])
+    summary, _ = summarize_consumption(rows, selected)
+    assert summary["received"].tolist() == [0, 1, 0]
+    assert summary["consumption"].isna().tolist() == [True, False, True]
+    assert summary.loc["2026-12-02", "consumption"] == 0
+    assert summary["savings"].isna().all()
+
+
+def test_monthly_totals_reconcile_with_leap_year():
+    from consumption import summarize_consumption
+    from data import get_demo_consumption
+    from periods import DateRange
+
+    selected = DateRange(date(2024, 1, 1), date(2025, 1, 1))
+    rows = process_consumption_data(get_demo_consumption(selected))
+    summary, _ = summarize_consumption(rows, selected)
+    assert len(summary) == 12
+    assert summary["expected"].sum() == 366 * 48
+    assert summary["complete"].all()
+    assert summary["consumption"].sum() == pytest.approx(rows["consumption"].sum(), abs=1e-7)
+    february = rows[rows["datetime"].dt.month == 2]
+    feb_summary, _ = summarize_consumption(february, DateRange(date(2024, 2, 1), date(2024, 3, 1)))
+    for column in ("consumption", "cost_new", "cost_flat", "savings"):
+        assert summary.loc["2024-02", column] == pytest.approx(feb_summary[column].sum(), abs=1e-7)
+
+
+def test_missing_month_remains_visible():
+    from consumption import summarize_consumption
+    from data import get_demo_consumption
+    from periods import DateRange
+
+    selected = DateRange(date(2026, 1, 1), date(2026, 4, 1))
+    rows = process_consumption_data(get_demo_consumption(selected))
+    rows = rows.loc[rows["datetime"].dt.month != 2]
+    summary, _ = summarize_consumption(rows, selected)
+    assert summary.loc["2026-02", "received"] == 0
+    assert summary.loc["2026-02", "expected"] == 28 * 48
+    assert summary.loc["2026-02", ["consumption", "cost_new", "cost_flat"]].isna().all()

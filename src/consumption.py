@@ -1,7 +1,9 @@
 import math
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pandas as pd
+
+from periods import DateRange, utc_midnight
 
 # Octopus Energy tariff rates (pence per kWh) by hour
 TARIFF_RATES = {
@@ -43,11 +45,13 @@ def valid_timestamp(value) -> bool:
     return parsed.tzinfo is not None and parsed.utcoffset() is not None
 
 
-def process_consumption_data(raw_data: list, flat_rate: float = FLAT_RATE) -> pd.DataFrame:
+def process_consumption_data(
+    raw_data: list, flat_rate: float = FLAT_RATE, date_range: DateRange | None = None
+) -> pd.DataFrame:
     """
     Process raw consumption data and calculate costs.
 
-    Returns a DataFrame with hourly consumption, rates, and costs.
+    Returns a DataFrame with half-hourly consumption, rates, and costs.
     """
     if not isinstance(raw_data, list) or not raw_data:
         raise ValueError("No consumption data available")
@@ -56,26 +60,45 @@ def process_consumption_data(raw_data: list, flat_rate: float = FLAT_RATE) -> pd
     if any(
         not isinstance(record, dict)
         or "interval_start" not in record
+        or "interval_end" not in record
         or "consumption" not in record
         for record in raw_data
     ):
-        raise ValueError("Consumption records must include interval_start and consumption")
-    if any(not valid_timestamp(record["interval_start"]) for record in raw_data):
-        raise ValueError("Consumption records must have timezone-aware interval_start timestamps")
+        raise ValueError("Consumption records must include interval_start, interval_end, and consumption")
+    for field in ("interval_start", "interval_end"):
+        if any(not valid_timestamp(record[field]) for record in raw_data):
+            raise ValueError(f"Consumption records must have timezone-aware {field} timestamps")
 
     df = pd.json_normalize(raw_data)
+    for field in ("interval_start", "interval_end"):
+        # Parse separately to accept mixed valid ISO offsets and precisions.
+        df[field] = pd.to_datetime(
+            df[field].map(lambda value: datetime.fromisoformat(value.replace("Z", "+00:00"))),
+            utc=True, errors="coerce",
+        )
+        if df[field].isna().any():
+            raise ValueError(f"Consumption records must have valid {field} timestamps")
+    if date_range is not None:
+        df = df.loc[
+            (df["interval_start"] >= utc_midnight(date_range.start))
+            & (df["interval_start"] < utc_midnight(date_range.end))
+        ].copy()
+    if df.empty:
+        raise ValueError("No consumption data available for the selected dates")
+    if df["interval_start"].duplicated().any():
+        raise ValueError("Duplicate consumption intervals")
+    if ((df["interval_end"] - df["interval_start"]) != pd.Timedelta(minutes=30)).any():
+        raise ValueError("Consumption intervals must be exactly 30 minutes")
+    if (df["interval_start"] != df["interval_start"].dt.floor("30min")).any():
+        raise ValueError("Consumption intervals must start on a half-hour boundary")
+    df = df.sort_values("interval_start").reset_index(drop=True)
     df["consumption"] = pd.to_numeric(df["consumption"], errors="coerce")
     if df["consumption"].isna().any() or not df["consumption"].map(math.isfinite).all():
         raise ValueError("Consumption must be a finite number of kWh")
     if (df["consumption"] < 0).any():
         raise ValueError("Consumption cannot be negative")
 
-    # Tariff hours and daily summaries use the London local clock.
-    df["datetime"] = pd.to_datetime(df["interval_start"], utc=True, errors="coerce").dt.tz_convert(
-        "Europe/London"
-    )
-    if df["datetime"].isna().any():
-        raise ValueError("Consumption records must have valid interval_start timestamps")
+    df["datetime"] = df["interval_start"].dt.tz_convert("Europe/London")
     df["date"] = df["datetime"].dt.date
     df["hour"] = df["datetime"].dt.hour
     df["time"] = df["datetime"].dt.strftime("%H:%M")
@@ -92,7 +115,29 @@ def process_consumption_data(raw_data: list, flat_rate: float = FLAT_RATE) -> pd
     df["cost_flat"] = (df["consumption"] * flat_rate) / 100
     df["savings"] = df["cost_flat"] - df["cost_new"]
 
-    # Clean up
-    df = df.drop(columns=["interval_end", "interval_start", "datetime"], errors="ignore")
-
     return df
+
+
+def summarize_consumption(readings, date_range=None):
+    """Aggregate observed values, keeping absent periods as NaN rather than zero."""
+    if readings.empty:
+        raise ValueError("No consumption data available for the report")
+    date_range = date_range or DateRange(
+        readings["date"].min(), readings["date"].max() + timedelta(days=1)
+    )
+    expected = pd.date_range(
+        utc_midnight(date_range.start), utc_midnight(date_range.end),
+        freq="30min", inclusive="left",
+    ).tz_convert("Europe/London")
+    pattern = "%Y-%m-%d" if date_range.granularity == "daily" else "%Y-%m"
+    expected_counts = pd.Series(expected.strftime(pattern)).value_counts().sort_index()
+    groups = readings.groupby(readings["datetime"].dt.strftime(pattern))
+    summary = groups[["consumption", "cost_new", "cost_flat", "savings"]].sum(min_count=1)
+    summary = summary.reindex(expected_counts.index)
+    summary["expected"] = expected_counts
+    summary["received"] = groups.size().reindex(summary.index, fill_value=0)
+    summary["complete"] = summary["received"] == summary["expected"]
+    # Incomplete usage must not be presented as full-period savings.
+    summary.loc[~summary["complete"], "savings"] = float("nan")
+    summary.index.name = "period"
+    return summary, date_range

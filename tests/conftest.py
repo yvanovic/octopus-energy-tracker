@@ -27,9 +27,9 @@ def close_figures():
 
 @pytest.fixture
 def reading():
-    """Build synthetic hourly readings with real interval boundaries."""
+    """Build synthetic half-hourly readings with real interval boundaries."""
     def make_reading(start, consumption=1):
-        end = datetime.fromisoformat(start.replace("Z", "+00:00")) + timedelta(hours=1)
+        end = datetime.fromisoformat(start.replace("Z", "+00:00")) + timedelta(minutes=30)
         return {
             "interval_start": start,
             "interval_end": end.isoformat(),

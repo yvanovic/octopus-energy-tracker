@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-Application code lives in `src/`: `data.py` fetches Octopus Energy readings, `consumption.py` validates readings and calculates tariff costs, and `main.py` provides the command-line entry point and Matplotlib report. Matching pytest modules live in `tests/` (`test_data.py`, `test_consumption.py`, and `test_main.py`). Dependencies are declared in `pyproject.toml` and pinned in `uv.lock`. There is no separate assets directory.
+Application code lives in `src/`: `data.py` fetches Octopus Energy readings, `consumption.py` validates readings and calculates tariff costs, `periods.py` resolves London calendar ranges, and `main.py` provides the command-line entry point and Matplotlib report. Matching pytest modules live in `tests/` (`test_data.py`, `test_consumption.py`, `test_periods.py`, and `test_main.py`). Dependencies are declared in `pyproject.toml` and pinned in `uv.lock`. There is no separate assets directory.
 
 ## Build, Test, and Development Commands
 
@@ -21,7 +21,7 @@ Use Python 3.10 or newer, four-space indentation, and standard `snake_case` name
 
 Tests use pytest functions with plain `assert` statements. Use `pytest.raises` for expected errors, `pytest.approx` with an explicit tolerance for calculated costs, and `@pytest.mark.parametrize` with descriptive case IDs for related inputs. Use `capsys` to check CLI output and `unittest.mock` or `monkeypatch` to replace dependencies.
 
-- Reuse the `reading` fixture for synthetic hourly readings with valid interval boundaries and `api_response` for mocked JSON responses. Construct malformed records directly when testing validation.
+- Reuse the `reading` fixture for synthetic half-hourly readings with valid interval boundaries and `api_response` for mocked JSON responses. Construct malformed records directly when testing validation.
 - Shared setup in `tests/conftest.py` selects Matplotlib's noninteractive `Agg` backend. Autouse fixtures close figures after every test and fail on unmocked Requests HTTP calls. Mock API requests and `plt.show`; tests must not depend on credentials, real consumption data, or network access.
 - Test discovery (`tests/`) and the import path (`src/`) are configured in `pyproject.toml`; do not add per-test `sys.path` modifications.
 - Add focused tests for behavior changes, especially API pagination, malformed readings, tariff boundaries, Europe/London clock changes, CLI errors, and offline demo behavior. Use explicit dates to keep time-sensitive tests deterministic.

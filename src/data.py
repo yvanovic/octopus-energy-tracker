@@ -1,19 +1,13 @@
 """Fetch Octopus Energy consumption data."""
 
+import math
 import os
-from datetime import date, datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo
+import random
+from datetime import date, datetime, timedelta
 
 import requests
 
-LONDON = ZoneInfo("Europe/London")
-
-
-def utc_midnight(local_date):
-    """Return the UTC instant at the start of a London calendar day."""
-    return datetime.combine(local_date, time.min, tzinfo=LONDON).astimezone(
-        timezone.utc
-    )
+from periods import DateRange, LONDON, select_date_range, utc_midnight
 
 
 def api_timestamp(instant):
@@ -38,7 +32,7 @@ def fetch_consumption(
     period_from: str, period_to: str, credentials: tuple[str, str, str]
 ) -> list:
     """
-    Fetch hourly consumption data from Octopus Energy API.
+    Fetch half-hourly consumption data from Octopus Energy API.
 
     Args:
         period_from: ISO format date string (e.g., "2025-08-01T00:00:00Z")
@@ -52,7 +46,6 @@ def fetch_consumption(
         "period_to": period_to,
         "page_size": 100,
         "order_by": "period",
-        "group_by": "hour",
     }
 
     api_key, mpan, serial_meter = credentials
@@ -74,56 +67,62 @@ def fetch_consumption(
     return results
 
 
+def get_consumption(date_range: DateRange, credentials: tuple[str, str, str]) -> list:
+    """Fetch a London date range; validation trims API boundary overlap later."""
+    return fetch_consumption(
+        api_timestamp(utc_midnight(date_range.start)),
+        api_timestamp(utc_midnight(date_range.end)),
+        credentials,
+    )
+
+
 def get_today_consumption(credentials: tuple[str, str, str]) -> list:
-    """Fetch consumption data for today."""
     today = datetime.now(LONDON).date()
-    tomorrow = today + timedelta(days=1)
-
-    period_from = api_timestamp(utc_midnight(today))
-    period_to = api_timestamp(utc_midnight(tomorrow))
-
-    return fetch_consumption(period_from, period_to, credentials)
+    return get_consumption(DateRange(today, today + timedelta(days=1)), credentials)
 
 
 def get_last_week_consumption(
     credentials: tuple[str, str, str], today: date | None = None
 ) -> list:
-    """Fetch consumption data for the last 7 days (ending yesterday)."""
-    today = today or datetime.now(LONDON).date()
-    week_ago = today - timedelta(days=7)
-
-    period_from = api_timestamp(utc_midnight(week_ago))
-    period_to = api_timestamp(utc_midnight(today))
-
-    return fetch_consumption(period_from, period_to, credentials)
+    return get_consumption(select_date_range(today=today), credentials)
 
 
-def get_demo_consumption() -> list:
-    """Return sample readings for the previous seven complete London days."""
-    today = datetime.now(LONDON).date()
+def get_demo_consumption(date_range: DateRange | None = None) -> list:
+    """Return repeatable sample usage with daily and seasonal variation."""
+    date_range = date_range or select_date_range()
     demo_data = []
-    start = utc_midnight(today - timedelta(days=7))
-    end = utc_midnight(today)
+    start = utc_midnight(date_range.start)
+    end = utc_midnight(date_range.end)
+    previous_day = None
     while start < end:
-        hour = start.astimezone(LONDON).hour
-        # Simulate varying consumption throughout the day
+        local_time = start.astimezone(LONDON)
+        local_day = local_time.date()
+        if local_day != previous_day:
+            # Illustrative winter heating demand, not a forecast of household use.
+            year_start = date(local_day.year, 1, 1)
+            days_in_year = (date(local_day.year + 1, 1, 1) - year_start).days
+            season = 1 + 0.35 * math.cos(
+                2 * math.pi * (local_day - year_start).days / days_in_year
+            )
+            weekend = 1.1 if local_day.weekday() >= 5 else 1.0
+            # Seed by date so overlapping reports contain identical readings.
+            variation = random.Random(local_day.toordinal()).uniform(0.85, 1.15)
+            daily_factor = season * weekend * variation
+            previous_day = local_day
+        hour = local_time.hour
         if 7 <= hour < 9:
-            consumption = 1.2  # Morning peak
+            hourly_consumption = 1.2
         elif 12 <= hour < 14:
-            consumption = 0.6  # Midday lower
+            hourly_consumption = 0.6
         elif 18 <= hour < 20:
-            consumption = 1.5  # Evening peak
+            hourly_consumption = 1.5
         else:
-            consumption = 0.4  # Off-peak
-
-        interval_end = start + timedelta(hours=1)
-
-        demo_data.append(
-            {
-                "consumption": consumption,
-                "interval_start": api_timestamp(start),
-                "interval_end": api_timestamp(interval_end),
-            }
-        )
+            hourly_consumption = 0.4
+        interval_end = start + timedelta(minutes=30)
+        demo_data.append({
+            "consumption": round(hourly_consumption * daily_factor / 2, 3),
+            "interval_start": api_timestamp(start),
+            "interval_end": api_timestamp(interval_end),
+        })
         start = interval_end
     return demo_data

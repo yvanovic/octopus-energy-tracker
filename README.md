@@ -2,12 +2,12 @@
 
 📊 A Python tool to fetch and visualize daily electricity consumption and estimated unit costs from **Octopus Energy**, with tariff and savings breakdowns.
 
-Track your spending across different tariff periods and see exactly how much you're saving with dynamic time-of-use pricing.
+Explore actual consumption over time and compare estimated unit costs using the configured tariff rates.
 
 ## Features
 
 ✨ **Visualizations:**
-- 3-panel weekly dashboard with daily consumption, cost comparison, and savings
+- 3-panel report with daily or monthly consumption, cost comparison, and savings
 - Side-by-side comparison of Octopus vs flat-rate pricing
 - Color-coded bars for daily savings and additional costs
 
@@ -16,7 +16,7 @@ Track your spending across different tariff periods and see exactly how much you
 - `.env` excluded via `.gitignore`
 
 📊 **Analytics:**
-- Weekly consumption summary and daily breakdown
+- Weekly, monthly, yearly, and custom-date reports with consumption coverage
 - Tariff period analysis (see which times cost you most)
 - Savings calculation vs flat-rate comparison
 - Explicit demo mode for trying the report without API credentials
@@ -56,6 +56,29 @@ Track your spending across different tariff periods and see exactly how much you
 
    To use sample readings instead, run `uv run src/main.py --demo`.
    To compare against a different flat rate, add `--flat-rate-pence 30.00` (pence per kWh).
+
+### Select a reporting period
+
+The default is the previous seven complete Europe/London days. Choose one period:
+
+```bash
+uv run src/main.py --demo --month 2026-11
+uv run src/main.py --demo --year 2025
+uv run src/main.py --demo --last-12-months
+uv run src/main.py --demo --from 2026-10-01 --to 2026-11-30
+```
+
+For real readings, replace `--demo` with `--env-file .env` before `src/main.py`.
+`--from` and `--to` must be supplied together and include both boundary dates.
+`--last-12-months` selects the previous twelve complete calendar months.
+Demo usage is synthetic and repeatable by date, with daily variation, higher
+weekend usage, and an illustrative winter peak. It is not your meter data or a
+forecast. Overlapping demo ranges use identical readings for the same dates.
+
+Current months/years and custom ranges extending into today or the future stop
+at yesterday and are labelled **PARTIAL PERIOD**. Ranges with no completed days
+are rejected. Reports show daily totals for up to 31 selected days and monthly
+totals for longer ranges. A short period is never extrapolated into a year.
 
 ### IDE Debugging
 
@@ -103,12 +126,21 @@ uv run --env-file .env src/main.py
 
 The script displays:
 
-- **3-panel weekly visualization** with daily consumption, cost comparison, and savings
-- **Summary statistics**: Actual date span, days with readings, consumption, estimated costs, and savings
-- **Daily breakdown**: Consumption and costs for each day
-- **Period breakdown**: Costs by tariff period across the week
+- **3-panel visualization** with daily or monthly consumption, cost comparison, and savings
+- **Summary statistics**: Selected date span, days with readings, half-hour coverage, consumption, estimated costs, and savings
+- **Daily/monthly breakdown**: Observed consumption, unit costs, and interval coverage
+- **Tariff period breakdown**: Observed costs by time-of-use period
 
-Only unit consumption costs are calculated. Standing charges and other bill items are not included. A day without readings is omitted from the daily breakdown; the average uses days with readings. If the comparison cost is zero, percentage savings display as `n/a`.
+Only unit consumption costs are calculated using the configured prices, not the
+prices billed historically. Standing charges and other bill items are excluded.
+Positive savings currently mean **Cosy is cheaper than the flat rate**.
+
+Missing days/months remain in the breakdown as `missing` and have no chart bar;
+partial buckets contain only observed usage and are marked with `*` in charts.
+Missing readings are never treated as zero. Incomplete coverage suppresses the
+savings summary/chart and daily average. Complete zero-consumption readings are
+valid; when comparison cost is zero, percentage savings display as `n/a`.
+Coverage expects 46 half-hours on the spring clock-change day and 50 in autumn.
 
 ## Project Structure
 
@@ -117,7 +149,8 @@ octopus-energy-tracker/
 ├── src/
 │   ├── main.py          # Visualization and reporting
 │   ├── data.py          # API data fetching
-│   └── consumption.py   # Data processing and tariff calculations
+│   ├── consumption.py   # Data validation, aggregation, and tariff calculations
+│   └── periods.py       # London calendar ranges and date selection
 ├── pyproject.toml       # Project metadata and dependencies
 ├── uv.lock              # Locked dependency versions
 ├── tests/               # Data fetching, pricing, and command-line tests
@@ -128,16 +161,17 @@ octopus-energy-tracker/
 
 ## How It Works
 
-1. **`data.py`**: Fetches all pages of hourly consumption for the previous seven complete Europe/London days
-2. **`consumption.py`**: Converts readings to Europe/London time and applies tariff rates by local hour
-3. **`main.py`**: Generates visualizations and calculates savings
+1. **`periods.py`**: Resolves date selectors into complete London days and UTC boundaries
+2. **`data.py`**: Fetches all pages of half-hourly consumption for those dates
+3. **`consumption.py`**: Validates intervals, trims API boundary overlap, applies configured local-hour prices, and aggregates with coverage counts
+4. **`main.py`**: Prints the breakdown and generates daily or monthly visualizations
 
 The script reports API errors instead of substituting sample readings. Use `--demo` to display clearly labelled sample data.
-Invalid or incomplete readings produce an error instead of a partial cost report.
+Malformed records, duplicate intervals, non-half-hour intervals, and invalid consumption produce an error. Gaps produce an explicitly incomplete report of observed consumption; an entirely empty range produces an error.
 
 Run the automated tests with `uv run pytest`.
 
-## Tariff Rates (Current)
+## Configured Tariff Rates
 
 | Period | Time | Rate |
 |--------|------|------|
@@ -158,7 +192,7 @@ These are London local times. Update the rates in `src/consumption.py` if your t
 - Check that environment variables are correctly set: `echo $OCTOPUS_API_KEY`
 
 **"No consumption data available"**
-- Check that your meter has readings for the previous seven complete days
+- Check that your meter has readings for the selected dates
 - Use `uv run src/main.py --demo` to view the report with sample readings
 - Check your API key is valid on [Octopus Dashboard](https://octopus.energy/dashboard/developer/)
 
