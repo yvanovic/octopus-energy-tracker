@@ -3,10 +3,13 @@
 import math
 import os
 import random
+import re
+from urllib.parse import urlsplit
 from datetime import date, datetime, timedelta
 
 import requests
 
+from tariffs import Catalogue, Tariff, active_cosy, daily_rates, fixed_candidate, price
 from periods import DateRange, LONDON, select_date_range, utc_midnight
 
 
@@ -52,21 +55,103 @@ def fetch_consumption(
 
     api_key, mpan, serial_meter = credentials
     url = f"https://api.octopus.energy/v1/electricity-meter-points/{mpan}/meters/{serial_meter}/consumption"
-    results = []
-    while url:
-        response = requests.get(url, params=params, auth=(api_key, ""), timeout=10)
+    return _pages(url, params, auth=(api_key, ""))
+
+
+API = "https://api.octopus.energy/v1"
+
+
+def _json(url, params=None, auth=None):
+    try:
+        response = requests.get(url, params=params, auth=auth, timeout=10)
         response.raise_for_status()
-        data = response.json()
-        if not isinstance(data, dict) or not isinstance(data.get("results"), list):
-            raise ValueError(
-                "Unexpected consumption API response: results must be a list"
-            )
+        payload = response.json()
+    except (requests.RequestException, ValueError) as exc:
+        raise ValueError("Octopus API request failed. Check credentials and connectivity.") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("Expected an Octopus API object")
+    return payload
+
+
+def _pages(url, params, auth=None):
+    results = []
+    seen = set()
+    while url:
+        if not isinstance(url, str) or url in seen:
+            raise ValueError("Invalid or repeated Octopus pagination link")
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or parsed.netloc not in (
+            "api.octopus.energy", "api.oegb-kraken.energy"
+        ):
+            raise ValueError("Unexpected Octopus pagination host")
+        seen.add(url)
+        data = _json(url, params, auth)
+        if not isinstance(data.get("results"), list):
+            raise ValueError("Unexpected API response: results must be a list")
         results.extend(data["results"])
         url = data.get("next")
-        if url is not None and not isinstance(url, str):
-            raise ValueError("Unexpected consumption API response: next must be a URL")
-        params = None  # Pagination links already contain the query parameters.
+        params = None
     return results
+
+
+def _regional_tariff(product, region, now, *, cosy=False):
+    if not re.fullmatch(r"[A-Z0-9-]+", product):
+        raise ValueError("Invalid product code")
+    url = f"{API}/products/{product}/"
+    detail = _json(url, {"tariffs_active_at": now.isoformat()})
+    regional = detail["single_register_electricity_tariffs"].get(f"_{region}", {})
+    tariff = regional.get("direct_debit_monthly")
+    if tariff is None:
+        return None
+    code = f"E-1R-{product}-{region}"
+    if tariff["code"] != code:
+        raise ValueError("Regional tariff code mismatch")
+    day = now.astimezone(LONDON).date()
+    records = _pages(url + f"electricity-tariffs/{code}/standard-unit-rates/", {
+        "period_from": api_timestamp(utc_midnight(day)),
+        "period_to": api_timestamp(utc_midnight(day + timedelta(days=1))),
+    })
+    rates = daily_rates(records, day)
+    if cosy and len(set(rates)) != 3:
+        raise ValueError("Expected three current Cosy prices")
+    if not cosy and (len(set(rates)) != 1 or rates[0] == 0):
+        return None
+    fee = tariff.get("exit_fees_inc_vat")
+    return Tariff(code, detail["display_name"], rates, price(tariff["standing_charge_inc_vat"]),
+                  detail["term"], price(fee) if fee is not None else None, now)
+
+
+def discover_tariffs(credentials, *, include_offers=True, now=None):
+    account = os.getenv("OCTOPUS_ACCOUNT_NUMBER", "").strip()
+    if not re.fullmatch(r"A-[A-Za-z0-9]+", account):
+        raise ValueError("Set OCTOPUS_ACCOUNT_NUMBER in .env using the A- number on your bill")
+    key, mpan, _ = credentials
+    now = now or datetime.now(LONDON)
+    try:
+        payload = _json(f"{API}/accounts/{account}/", auth=(key, ""))
+        product, region = active_cosy(payload, mpan, now)
+        cosy = _regional_tariff(product, region, now, cosy=True)
+        if cosy is None:
+            raise ValueError("No monthly Direct Debit prices for your Cosy agreement")
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("Malformed account or Cosy tariff response") from exc
+    offers, failures = [], []
+    if include_offers:
+        products = _pages(f"{API}/products/", {
+            "brand": "OCTOPUS_ENERGY", "is_variable": "false", "is_business": "false",
+            "is_prepay": "false", "available_at": now.isoformat(),
+        })
+        for item in products:
+            code = "unknown product"
+            try:
+                code = item["code"]
+                if fixed_candidate(item) and not code.startswith(("COSY-", "ZERO-")):
+                    offer = _regional_tariff(code, region, now)
+                    if offer:
+                        offers.append(offer)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                failures.append(str(code))
+    return Catalogue(cosy, tuple(offers), tuple(failures))
 
 
 def get_consumption(date_range: DateRange, credentials: tuple[str, str, str]) -> list:

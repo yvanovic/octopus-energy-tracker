@@ -1,8 +1,10 @@
 import math
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import pandas as pd
 
+from tariffs import Tariff
 from periods import DateRange, utc_midnight
 
 # Octopus Energy tariff rates (pence per kWh) by hour
@@ -46,7 +48,8 @@ def valid_timestamp(value) -> bool:
 
 
 def process_consumption_data(
-    raw_data: list, flat_rate: float = FLAT_RATE, date_range: DateRange | None = None
+    raw_data: list, flat_rate: float = FLAT_RATE, date_range: DateRange | None = None,
+    *, cosy: Tariff | None = None,
 ) -> pd.DataFrame:
     """
     Process raw consumption data and calculate costs.
@@ -113,20 +116,49 @@ def process_consumption_data(
     df["hour"] = df["datetime"].dt.hour
     df["time"] = df["datetime"].dt.strftime("%H:%M")
 
-    # Calculate rate based on tariff
-    tariff = df["hour"].apply(get_tariff_for_hour)
-    df["rate_pence_per_kwh"] = tariff.apply(lambda period: period["rate"])
-    df["period"] = tariff.apply(
-        lambda period: f"{period['label']} ({period['rate']:.2f}p)"
-    )
+    if cosy is None:  # Offline demo
+        tariff = df["hour"].apply(get_tariff_for_hour)
+        df["rate_pence_per_kwh"] = tariff.apply(lambda period: period["rate"])
+        df["period"] = tariff.apply(
+            lambda period: f"{period['label']} ({period['rate']:.2f}p)"
+        )
+    else:
+        slots = df["hour"] * 2 + df["datetime"].dt.minute // 30
+        df["rate_pence_per_kwh"] = slots.map(cosy.rates.__getitem__)
+        labels = dict(zip(sorted(set(cosy.rates)), ("Cosy", "Standard", "Peak")))
+        df["period"] = df["rate_pence_per_kwh"].map(
+            lambda rate: f"{labels[rate]} ({rate:.4f}p)"
+        )
 
     # Calculate costs (consumption is in kWh, rates are in pence)
-    df["cost_new"] = (df["consumption"] * df["rate_pence_per_kwh"]) / 100
+    df["cost_cosy"] = (df["consumption"] * df["rate_pence_per_kwh"]) / 100
     df["cost_flat"] = (df["consumption"] * flat_rate) / 100
-    df["savings"] = df["cost_flat"] - df["cost_new"]
+    df["savings"] = df["cost_flat"] - df["cost_cosy"]
+    df.attrs["cosy"] = cosy
     df.attrs["duplicates_removed"] = duplicates_removed
 
     return df
+
+
+@dataclass(frozen=True)
+class ComparisonResult:
+    cosy: Tariff | None
+    flat_rate: float
+    cosy_unit_cost: float
+    flat_unit_cost: float
+    received: int
+    expected: int
+
+    @property
+    def savings(self):
+        return self.flat_unit_cost - self.cosy_unit_cost if self.received == self.expected else None
+
+
+def compare_unit_costs(summary, cosy, flat_rate):
+    return ComparisonResult(
+        cosy, flat_rate, summary["cost_cosy"].sum(), summary["cost_flat"].sum(),
+        int(summary["received"].sum()), int(summary["expected"].sum()),
+    )
 
 
 def summarize_consumption(readings, date_range=None):
@@ -143,7 +175,7 @@ def summarize_consumption(readings, date_range=None):
     pattern = "%Y-%m-%d" if date_range.granularity == "daily" else "%Y-%m"
     expected_counts = pd.Series(expected.strftime(pattern)).value_counts().sort_index()
     groups = readings.groupby(readings["datetime"].dt.strftime(pattern))
-    summary = groups[["consumption", "cost_new", "cost_flat", "savings"]].sum(min_count=1)
+    summary = groups[["consumption", "cost_cosy", "cost_flat", "savings"]].sum(min_count=1)
     summary = summary.reindex(expected_counts.index)
     summary["expected"] = expected_counts
     summary["received"] = groups.size().reindex(summary.index, fill_value=0)

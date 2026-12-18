@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-Application code lives in `src/`: `data.py` fetches Octopus Energy readings, `consumption.py` validates readings and calculates tariff costs, `periods.py` resolves London calendar ranges, and `main.py` provides the command-line entry point and Matplotlib report. Matching pytest modules live in `tests/` (`test_data.py`, `test_consumption.py`, `test_periods.py`, and `test_main.py`). Dependencies are declared in `pyproject.toml` and pinned in `uv.lock`. There is no separate assets directory.
+Application code lives in `src/`: `data.py` fetches readings and prices, `tariffs.py` validates agreements and schedules, `consumption.py` validates readings and calculates tariff costs, `periods.py` resolves London calendar ranges, and `main.py` provides the command-line entry point and Matplotlib report. Matching pytest modules live in `tests/` (`test_data.py`, `test_consumption.py`, `test_periods.py`, `test_tariffs.py`, and `test_main.py`). Dependencies are declared in `pyproject.toml` and pinned in `uv.lock`. There is no separate assets directory.
 
 ## Build, Test, and Development Commands
 

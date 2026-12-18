@@ -40,6 +40,7 @@ Explore actual consumption over time and compare estimated unit costs using the 
    - Copy `.env.example` to `.env`
    - Edit `.env` and add your Octopus Energy credentials (get these from your [account settings](https://octopus.energy/dashboard/developer/)):
      - `OCTOPUS_API_KEY`: Your API key
+     - `OCTOPUS_ACCOUNT_NUMBER`: The A- account number shown on your bill
      - `OCTOPUS_MPAN`: Your meter point identification number
      - `OCTOPUS_SERIAL_METER`: Your meter serial number
 
@@ -56,6 +57,21 @@ Explore actual consumption over time and compare estimated unit costs using the 
 
    To use sample readings instead, run `uv run src/main.py --demo`.
    To compare against a different flat rate, add `--flat-rate-pence 30.00` (pence per kWh).
+
+### Inspect live tariffs
+
+Add `OCTOPUS_ACCOUNT_NUMBER` to your local `.env` alongside your existing credentials.
+Run `uv run --env-file .env src/main.py --list-tariffs` to see the active Cosy
+schedule and published fixed offers for the same electricity region. This command
+skips consumption downloads. It uses VAT-inclusive monthly Direct Debit prices.
+It excludes export, restricted, prepayment, Zero Bills and time-of-use offers.
+Failed lookups are listed separately. Published prices do not confirm eligibility.
+
+Live consumption reports replay the current Cosy schedule against past readings.
+They still compare unit costs against the default or manually supplied flat rate.
+Standing charges and exit fees are displayed by the listing only. If the active
+Cosy agreement or prices cannot be resolved, live reports stop with an error.
+Use `--demo` for offline data and example rates.
 
 ### Select a reporting period
 
@@ -87,7 +103,7 @@ totals for longer ranges. A short period is never extrapolated into a year.
 2. Select your Python configuration (or create a new one)
 3. Under `Environment variables`, add:
    ```
-   OCTOPUS_API_KEY=your_api_key;OCTOPUS_MPAN=your_mpan;OCTOPUS_SERIAL_METER=your_serial_meter
+   OCTOPUS_ACCOUNT_NUMBER=A-XXXXXXXX;OCTOPUS_API_KEY=your_api_key;OCTOPUS_MPAN=your_mpan;OCTOPUS_SERIAL_METER=your_serial_meter
    ```
    (Use `;` as separator on Windows, `:` on macOS/Linux)
 4. Click `Apply` and debug normally
@@ -105,6 +121,7 @@ totals for longer ranges. A short period is never extrapolated into a year.
          "program": "${workspaceFolder}/src/main.py",
          "console": "integratedTerminal",
          "env": {
+           "OCTOPUS_ACCOUNT_NUMBER": "A-XXXXXXXX",
            "OCTOPUS_API_KEY": "your_api_key",
            "OCTOPUS_MPAN": "your_mpan",
            "OCTOPUS_SERIAL_METER": "your_serial_meter"
@@ -131,7 +148,7 @@ The script displays:
 - **Daily/monthly breakdown**: Observed consumption, unit costs, and interval coverage
 - **Tariff period breakdown**: Observed costs by time-of-use period
 
-Only unit consumption costs are calculated using the configured prices, not the
+Only unit consumption costs are calculated using the selected prices, not the
 prices billed historically. Standing charges and other bill items are excluded.
 Positive savings currently mean **Cosy is cheaper than the flat rate**.
 
@@ -151,6 +168,7 @@ octopus-energy-tracker/
 │   ├── main.py          # Visualization and reporting
 │   ├── data.py          # API data fetching
 │   ├── consumption.py   # Data validation, aggregation, and tariff calculations
+│   ├── tariffs.py       # Agreement matching and tariff snapshots
 │   └── periods.py       # London calendar ranges and date selection
 ├── pyproject.toml       # Project metadata and dependencies
 ├── uv.lock              # Locked dependency versions
@@ -172,7 +190,7 @@ Identical repeated intervals are counted once and the report shows how many repe
 
 Run the automated tests with `uv run pytest`.
 
-## Configured Tariff Rates
+## Demo Tariff Rates
 
 | Period | Time | Rate |
 |--------|------|------|
@@ -184,12 +202,12 @@ Run the automated tests with `uv run pytest`.
 | Off-peak (evening) | 19:00 - 22:00 | 28.80p/kWh |
 | Shoulder | 22:00 - 00:00 | 14.12p/kWh |
 
-These are London local times. Update the rates in `src/consumption.py` if your tariff changes. The flat-rate comparison defaults to 28.43p/kWh and can be overridden with `--flat-rate-pence`.
+These are London local times. Live reports obtain current Cosy prices from Octopus. The flat-rate comparison defaults to 28.43p/kWh and can be overridden with `--flat-rate-pence`.
 
 ## Troubleshooting
 
 **"Missing Octopus credentials"**
-- Make sure you've created `.env` file and added all three credentials
+- Make sure you've created `.env` file and added all four account settings
 - Check that environment variables are correctly set: `echo $OCTOPUS_API_KEY`
 
 **"No consumption data available"**

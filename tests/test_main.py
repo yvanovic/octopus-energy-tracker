@@ -27,7 +27,7 @@ def test_custom_flat_rate_reaches_calculation_and_chart():
         patch.object(main, "render_report") as render,
     ):
         main.main(["--demo", "--flat-rate-pence", "30.5"])
-    process.assert_called_once_with([{"consumption": 1}], flat_rate=30.5, date_range=ANY)
+    process.assert_called_once_with([{"consumption": 1}], flat_rate=30.5, date_range=ANY, cosy=None)
     render.assert_called_once_with("processed", demo=True, flat_rate=30.5, date_range=ANY)
 
 
@@ -104,10 +104,12 @@ def test_selected_month_is_passed_to_live_fetch():
 
     with (
         patch.object(main, "load_credentials", return_value=("key", "mpan", "serial")),
+        patch.object(main, "discover_tariffs") as discover,
         patch.object(main, "get_consumption", return_value=[{"consumption": 1}]) as fetch,
         patch.object(main, "process_consumption_data", return_value="processed"),
         patch.object(main, "render_report"),
     ):
+        discover.return_value.cosy.as_of = date(2026, 1, 5)
         main.main(["--month", "2024-02"])
     fetch.assert_called_once_with(DateRange(date(2024, 2, 1), date(2024, 3, 1)), ("key", "mpan", "serial"))
 

@@ -32,7 +32,7 @@ def test_summer_readings_use_local_hour_and_date(reading):
     assert rows["period"].tolist() == [
         "Shoulder (14.12p)", "Mid-peak (28.80p)", "Off-peak (28.80p)"
     ]
-    assert rows.loc[0, "cost_new"] == pytest.approx(0.1412, rel=0, abs=1e-7)
+    assert rows.loc[0, "cost_cosy"] == pytest.approx(0.1412, rel=0, abs=1e-7)
     assert rows.loc[0, "cost_flat"] == pytest.approx(0.30, rel=0, abs=1e-7)
     assert rows.loc[0, "savings"] == pytest.approx(0.1588, rel=0, abs=1e-7)
 
@@ -196,7 +196,7 @@ def test_monthly_totals_reconcile_with_leap_year():
     assert summary["consumption"].sum() == pytest.approx(rows["consumption"].sum(), abs=1e-7)
     february = rows[rows["datetime"].dt.month == 2]
     feb_summary, _ = summarize_consumption(february, DateRange(date(2024, 2, 1), date(2024, 3, 1)))
-    for column in ("consumption", "cost_new", "cost_flat", "savings"):
+    for column in ("consumption", "cost_cosy", "cost_flat", "savings"):
         assert summary.loc["2024-02", column] == pytest.approx(feb_summary[column].sum(), abs=1e-7)
 
 
@@ -211,4 +211,4 @@ def test_missing_month_remains_visible():
     summary, _ = summarize_consumption(rows, selected)
     assert summary.loc["2026-02", "received"] == 0
     assert summary.loc["2026-02", "expected"] == 28 * 48
-    assert summary.loc["2026-02", ["consumption", "cost_new", "cost_flat"]].isna().all()
+    assert summary.loc["2026-02", ["consumption", "cost_cosy", "cost_flat"]].isna().all()
